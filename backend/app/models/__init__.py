@@ -1,3 +1,11 @@
-from app.models.entities import Account, Budget, Category, Report, Transaction, User
+from app.models.entities import (
+    Account,
+    Budget,
+    Category,
+    PlaidItem,
+    Report,
+    Transaction,
+    User,
+)
 
-__all__ = ["User", "Account", "Category", "Transaction", "Budget", "Report"]
+__all__ = ["User", "PlaidItem", "Account", "Category", "Transaction", "Budget", "Report"]

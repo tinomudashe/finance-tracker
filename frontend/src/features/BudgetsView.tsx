@@ -1,18 +1,36 @@
 import { useState } from "react";
 import { motion } from "motion/react";
 import { api } from "../api/client";
-import { BaseDatePicker, BaseInput, BaseSelect, CurrencyInput } from "../components/BaseControls";
+import {
+  BaseDatePicker,
+  BaseInput,
+  BaseScrollArea,
+  BaseSelect,
+  CurrencyInput,
+} from "../components/BaseControls";
+import { MerchantLogo } from "../components/BrandLogos";
 import { Icon } from "../components/Icons";
 import {
   CardDragHandle,
   ExpandableCardSheet,
   MorphEditButton,
   MotionTooltip,
+  ReorderableSurface,
+  ReorderGridGroup,
   usePersistedCardOrder,
 } from "../components/MotionPatterns";
 import { Modal } from "../components/Shell";
-import { PageHeroCard } from "../components/Wallpapers";
-import type { BudgetUtilization, Category, Transaction } from "../types";
+import {
+  CardAppearanceControls,
+  type CardAppearanceConfig,
+  PageHeroCard,
+  readCardAppearances,
+  resolveHeaderPatternById,
+  useHeaderPatternCss,
+  useIsDarkPatternTheme,
+  writeCardAppearance,
+} from "../components/Wallpapers";
+import type { BudgetUtilization, Category, IconStyle, Transaction } from "../types";
 import { fmtDate, fmtMoney, toNum } from "../utils/format";
 
 export function BudgetsView({
@@ -34,21 +52,22 @@ export function BudgetsView({
 }) {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [cardAppearances, setCardAppearances] = useState<Record<string, CardAppearanceConfig>>(() =>
+    readCardAppearances("budgets")
+  );
 
   const {
     orderedItems,
-    draggingId,
-    setDraggingId,
-    swapIds,
-    shuffleOrder,
-    resetOrder,
-    hasCustomOrder,
+    orderedIds,
+    setReorderedIds,
   } = usePersistedCardOrder("ft_order_budgets", budgets);
 
   const totalLimit = budgets.reduce((s, b) => s + toNum(b.amount_limit), 0);
   const totalSpent = budgets.reduce((s, b) => s + toNum(b.amount_spent), 0);
   const pct = totalLimit > 0 ? Math.round((totalSpent / totalLimit) * 100) : 0;
   const detail = orderedItems.find((b) => b.id === detailId) || null;
+  const defaultHeaderPatternCss = useHeaderPatternCss();
+  const isDark = useIsDarkPatternTheme();
 
   const handleDelete = async (b: BudgetUtilization) => {
     try {
@@ -66,20 +85,6 @@ export function BudgetsView({
         title="Budget"
         subtitle={`${fmtMoney(totalSpent, { cents: false, currency })} spent of ${fmtMoney(totalLimit, { cents: false, currency })} budgeted · ${pct}% used`}
         wallpaperCss={wallpaperCss}
-        rightSlot={
-          <div style={{ display: "flex", gap: 6 }}>
-            <MotionTooltip content="Shuffle budget cards">
-              <button type="button" className="btn btn--ghost btn--sm" onClick={shuffleOrder}>
-                <Icon name="shuffle" /> Shuffle
-              </button>
-            </MotionTooltip>
-            {hasCustomOrder && (
-              <button type="button" className="btn btn--subtle btn--sm" onClick={resetOrder}>
-                Reset
-              </button>
-            )}
-          </div>
-        }
       >
         <button className="btn btn--primary" onClick={() => setCreating(true)}>
           <Icon name="plus" /> Create Budget
@@ -90,7 +95,7 @@ export function BudgetsView({
         <div className="between" style={{ marginBottom: 12 }}>
           <div>
             <div className="card-title">Total monthly budget</div>
-            <div className="card-sub">Aggregated via budget_utilization</div>
+            <div className="card-sub">Monthly spending across your active budgets</div>
           </div>
           <div className="num" style={{ fontSize: 24, fontWeight: 700 }}>
             <span style={{ color: pct > 100 ? "var(--blue-600)" : "var(--ink)" }}>
@@ -114,151 +119,167 @@ export function BudgetsView({
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(310px, 1fr))", gap: 18 }}>
+      <ReorderGridGroup
+        values={orderedIds}
+        onReorder={setReorderedIds}
+        style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(310px, 1fr))", gap: 18 }}
+      >
         {orderedItems.map((b) => {
           const p = Math.round(toNum(b.pct_used));
           const rem = toNum(b.remaining_balance);
           const cardLayoutId = `appstore-budget-${b.id}`;
+          const matchedCat = categories.find((c) => c.id === b.category_id);
+          const budgetIconName = matchedCat?.icon || (b.over_budget ? "alert" : "budgets");
+          const customStyle = cardAppearances[b.id];
+          const cardPatternCss =
+            !customStyle || customStyle.headerPattern === "default"
+              ? defaultHeaderPatternCss
+              : resolveHeaderPatternById(customStyle.headerPattern, isDark);
+          const hasCardPattern = Boolean(cardPatternCss && cardPatternCss !== "none");
+
           return (
-            <motion.div
-              key={b.id}
-              layout
-              layoutId={cardLayoutId}
-              transition={{ type: "spring", stiffness: 410, damping: 33 }}
-              className={"card card--pad" + (draggingId === b.id ? " mp-card-dragging" : "")}
-              style={{ cursor: "pointer" }}
-              onClick={() => setDetailId(b.id)}
-              onDragOver={(e) => {
-                e.preventDefault();
-                if (draggingId && draggingId !== b.id) swapIds(draggingId, b.id);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDraggingId(null);
-              }}
-            >
-              <div className="between">
-                <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
-                  <span className={"bare-icon " + (b.over_budget ? "bare-icon--blue" : "")}>
-                    <Icon name={b.over_budget ? "alert" : "budgets"} />
-                  </span>
-                  <div>
-                    <motion.div
-                      layoutId={`${cardLayoutId}-title`}
-                      className="cell-strong"
-                      style={{ fontSize: 15 }}
+            <ReorderableSurface key={b.id} id={b.id} variant="card">
+              <motion.div
+                layoutId={cardLayoutId}
+                transition={{ type: "spring", stiffness: 410, damping: 33 }}
+                className="card card--pad"
+                style={{ cursor: "pointer", height: "100%" }}
+                onClick={() => setDetailId(b.id)}
+              >
+                <div
+                  className={"budget-pattern-head" + (hasCardPattern ? " budget-pattern-head--active" : "")}
+                  style={hasCardPattern ? { backgroundImage: cardPatternCss } : undefined}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
+                    <span
+                      className={"bare-icon " + (b.over_budget ? "bare-icon--blue" : "")}
+                      style={{ fontSize: 22 }}
                     >
-                      {b.category_name}
-                    </motion.div>
-                    <div className="muted num" style={{ fontSize: 12 }}>
-                      {b.start_date} → {b.end_date}
+                      <Icon name={budgetIconName} forceStyle={customStyle?.iconStyle} />
+                    </span>
+                    <div style={{ minWidth: 0 }}>
+                      <motion.div
+                        layout="position"
+                        layoutId={`${cardLayoutId}-title`}
+                        className="cell-strong"
+                        style={{
+                          fontSize: 15.5,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {b.category_name}
+                      </motion.div>
+                      <div className="muted num" style={{ fontSize: 12 }}>
+                        {b.start_date} → {b.end_date}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="row-act" onClick={(e) => e.stopPropagation()}>
+                    <MorphEditButton
+                      morphId={`budget-${b.id}`}
+                      title={`Edit ${b.category_name} Budget`}
+                      tooltip="Edit budget"
+                    >
+                      {(close) => (
+                        <BudgetEditorBody
+                          initial={b}
+                          categories={categories.filter((c) => c.type === "expense")}
+                          currency={currency}
+                          appearance={customStyle}
+                          onAppearanceSaved={() => setCardAppearances(readCardAppearances("budgets"))}
+                          onCancel={close}
+                          onSaved={(msg) => {
+                            close();
+                            onChanged(msg);
+                          }}
+                        />
+                      )}
+                    </MorphEditButton>
+
+                    <MotionTooltip content="Delete budget">
+                      <button
+                        type="button"
+                        className="mini-btn danger"
+                        onClick={() => handleDelete(b)}
+                        aria-label="Delete budget"
+                      >
+                        <Icon name="trash" />
+                      </button>
+                    </MotionTooltip>
+
+                    <CardDragHandle dots={6} tooltip="Drag to reorder budget" />
+                  </span>
+                </div>
+
+                <div className="between" style={{ marginTop: 16, marginBottom: 8 }}>
+                  <motion.span
+                    layout="position"
+                    layoutId={`${cardLayoutId}-val`}
+                    className="num"
+                    style={{
+                      fontSize: 14,
+                      fontWeight: 700,
+                      color: b.over_budget ? "var(--ink)" : "var(--ink-2)",
+                    }}
+                  >
+                    {p}%
+                  </motion.span>
+                  {b.over_budget && (
+                    <span className="badge badge--black">
+                      <Icon name="alert" /> Over budget
+                    </span>
+                  )}
+                  {!b.over_budget && b.alert_triggered && (
+                    <span className="badge badge--outline-blue">Nearing limit</span>
+                  )}
+                </div>
+                <div className="bar" style={{ height: 8 }}>
+                  <i
+                    style={{
+                      width: `${Math.min(100, p)}%`,
+                      background: b.over_budget ? "var(--black-950)" : "var(--blue-600)",
+                    }}
+                  />
+                </div>
+
+                <div className="between" style={{ marginTop: 14 }}>
+                  <div>
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      Spent
+                    </div>
+                    <div className="num cell-strong" style={{ fontSize: 16 }}>
+                      {fmtMoney(b.amount_spent, { currency })}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: "right" }}>
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      Limit
+                    </div>
+                    <div className="num cell-strong" style={{ fontSize: 16 }}>
+                      {fmtMoney(b.amount_limit, { currency })}
                     </div>
                   </div>
                 </div>
-                <span className="row-act" onClick={(e) => e.stopPropagation()}>
-                  <MorphEditButton
-                    morphId={`budget-${b.id}`}
-                    title={`Edit ${b.category_name} Budget`}
-                    tooltip="Edit budget"
-                  >
-                    {(close) => (
-                      <BudgetEditorBody
-                        initial={b}
-                        categories={categories.filter((c) => c.type === "expense")}
-                        currency={currency}
-                        onCancel={close}
-                        onSaved={(msg) => {
-                          close();
-                          onChanged(msg);
-                        }}
-                      />
-                    )}
-                  </MorphEditButton>
-
-                  <MotionTooltip content="Delete budget">
-                    <button
-                      type="button"
-                      className="mini-btn danger"
-                      onClick={() => handleDelete(b)}
-                      aria-label="Delete budget"
-                    >
-                      <Icon name="trash" />
-                    </button>
-                  </MotionTooltip>
-
-                  <CardDragHandle
-                    id={b.id}
-                    onStartDrag={setDraggingId}
-                    onEndDrag={() => setDraggingId(null)}
-                  />
-                </span>
-              </div>
-
-              <div className="between" style={{ marginTop: 16, marginBottom: 8 }}>
-                <motion.span
-                  layoutId={`${cardLayoutId}-val`}
-                  className="num"
+                <div
                   style={{
-                    fontSize: 14,
-                    fontWeight: 700,
-                    color: b.over_budget ? "var(--ink)" : "var(--ink-2)",
+                    marginTop: 12,
+                    paddingTop: 10,
+                    borderTop: "1px solid var(--line)",
+                    fontSize: 13,
                   }}
                 >
-                  {p}%
-                </motion.span>
-                {b.over_budget && (
-                  <span className="badge badge--black">
-                    <Icon name="alert" /> Over budget
-                  </span>
-                )}
-                {!b.over_budget && b.alert_triggered && (
-                  <span className="badge badge--outline-blue">Nearing limit</span>
-                )}
-              </div>
-              <div className="bar" style={{ height: 8 }}>
-                <i
-                  style={{
-                    width: `${Math.min(100, p)}%`,
-                    background: b.over_budget ? "var(--black-950)" : "var(--blue-600)",
-                  }}
-                />
-              </div>
-
-              <div className="between" style={{ marginTop: 14 }}>
-                <div>
-                  <div className="muted" style={{ fontSize: 11.5 }}>
-                    Spent
-                  </div>
-                  <div className="num cell-strong" style={{ fontSize: 16 }}>
-                    {fmtMoney(b.amount_spent, { currency })}
-                  </div>
+                  Remaining:{" "}
+                  <b className="num" style={{ color: rem < 0 ? "var(--ink)" : "var(--pos)" }}>
+                    {fmtMoney(rem, { currency })}
+                  </b>
                 </div>
-                <div style={{ textAlign: "right" }}>
-                  <div className="muted" style={{ fontSize: 11.5 }}>
-                    Limit
-                  </div>
-                  <div className="num cell-strong" style={{ fontSize: 16 }}>
-                    {fmtMoney(b.amount_limit, { currency })}
-                  </div>
-                </div>
-              </div>
-              <div
-                style={{
-                  marginTop: 12,
-                  paddingTop: 10,
-                  borderTop: "1px solid var(--line)",
-                  fontSize: 13,
-                }}
-              >
-                Remaining:{" "}
-                <b className="num" style={{ color: rem < 0 ? "var(--ink)" : "var(--pos)" }}>
-                  {fmtMoney(rem, { currency })}
-                </b>
-              </div>
-            </motion.div>
+              </motion.div>
+            </ReorderableSurface>
           );
         })}
-      </div>
+      </ReorderGridGroup>
 
       <ExpandableCardSheet
         open={Boolean(detail)}
@@ -279,19 +300,32 @@ export function BudgetsView({
                 {fmtMoney(detail.remaining_balance, { currency })} remaining
               </span>
             </div>
-            <div style={{ maxHeight: 260, overflowY: "auto" }}>
+            <BaseScrollArea
+              maxHeight={260}
+              contentStyle={{ paddingRight: 12 }}
+            >
               {transactions
                 .filter((t) => t.category_id === detail.category_id && t.type === "debit")
                 .map((t) => (
                   <div
                     key={t.id}
                     className="between"
-                    style={{ padding: "9px 0", borderBottom: "1px solid var(--line)" }}
+                    style={{ padding: "10px 0", borderBottom: "1px solid var(--line)", gap: 12 }}
                   >
-                    <div>
-                      <div className="cell-strong">{t.description}</div>
-                      <div className="muted" style={{ fontSize: 12 }}>
-                        {fmtDate(t.transaction_date)} · {t.account_name}
+                    <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
+                      <MerchantLogo
+                        description={t.description}
+                        merchantName={t.merchant_name}
+                        logoUrl={t.merchant_logo_url}
+                        categoryIcon={t.category_icon}
+                        txType={t.type}
+                        size={30}
+                      />
+                      <div style={{ minWidth: 0 }}>
+                        <div className="cell-strong">{t.description}</div>
+                        <div className="muted" style={{ fontSize: 12 }}>
+                          {fmtDate(t.transaction_date)} · {t.account_name}
+                        </div>
                       </div>
                     </div>
                     <span className="amt-neg num">
@@ -299,7 +333,7 @@ export function BudgetsView({
                     </span>
                   </div>
                 ))}
-            </div>
+            </BaseScrollArea>
           </>
         )}
       </ExpandableCardSheet>
@@ -311,6 +345,7 @@ export function BudgetsView({
               initial={null}
               categories={categories.filter((c) => c.type === "expense")}
               currency={currency}
+              onAppearanceSaved={() => setCardAppearances(readCardAppearances("budgets"))}
               onCancel={() => setCreating(false)}
               onSaved={(msg) => {
                 setCreating(false);
@@ -328,12 +363,16 @@ function BudgetEditorBody({
   initial,
   categories,
   currency,
+  appearance,
+  onAppearanceSaved,
   onCancel,
   onSaved,
 }: {
   initial: BudgetUtilization | null;
   categories: Category[];
   currency: string;
+  appearance?: CardAppearanceConfig;
+  onAppearanceSaved?: () => void;
   onCancel: () => void;
   onSaved: (msg: string) => void;
 }) {
@@ -344,7 +383,12 @@ function BudgetEditorBody({
   const [threshold, setThreshold] = useState(
     initial ? String(toNum(initial.alert_threshold)) : "80"
   );
+  const [cardIconStyle, setCardIconStyle] = useState<IconStyle>(appearance?.iconStyle || "line");
+  const [cardPattern, setCardPattern] = useState<string>(appearance?.headerPattern || "default");
   const [err, setErr] = useState<string | null>(null);
+
+  const selectedCatObj = categories.find((c) => c.id === catId);
+  const previewIcon = selectedCatObj?.icon || "budgets";
 
   const save = async () => {
     const lim = parseFloat(limit);
@@ -352,16 +396,21 @@ function BudgetEditorBody({
       setErr("Select a category and enter a positive budget limit.");
       return;
     }
-    const catName = categories.find((c) => c.id === catId)?.name || "Category";
+    const catName = selectedCatObj?.name || "Category";
     try {
       if (initial) {
         await api.updateBudget(initial.id, {
           amount_limit: lim,
           alert_threshold: parseFloat(threshold) || 80,
         });
+        writeCardAppearance("budgets", initial.id, {
+          iconStyle: cardIconStyle,
+          headerPattern: cardPattern,
+        });
+        onAppearanceSaved?.();
         onSaved("Budget updated");
       } else {
-        await api.createBudget({
+        const created = await api.createBudget({
           category_id: catId,
           name: `${catName} Budget`,
           amount_limit: lim,
@@ -370,6 +419,13 @@ function BudgetEditorBody({
           end_date: end,
           alert_threshold: parseFloat(threshold) || 80,
         });
+        if (created?.id) {
+          writeCardAppearance("budgets", created.id, {
+            iconStyle: cardIconStyle,
+            headerPattern: cardPattern,
+          });
+          onAppearanceSaved?.();
+        }
         onSaved("Budget created");
       }
     } catch (ex) {
@@ -422,6 +478,17 @@ function BudgetEditorBody({
             </div>
           </div>
         )}
+
+        <CardAppearanceControls
+          previewIconName={previewIcon}
+          iconStyle={cardIconStyle}
+          headerPattern={cardPattern}
+          layoutIdPrefix={`budget-appear-${initial?.id || "new"}`}
+          onChange={(next) => {
+            setCardIconStyle(next.iconStyle);
+            setCardPattern(next.headerPattern);
+          }}
+        />
       </div>
       <div className="mp-morph-panel__foot">
         <button type="button" className="btn btn--ghost" onClick={onCancel}>

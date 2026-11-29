@@ -1,11 +1,14 @@
 import { useMemo, useState } from "react";
 import { motion } from "motion/react";
+import { BaseScrollArea } from "../components/BaseControls";
+import { BankLogo, MerchantLogo } from "../components/BrandLogos";
 import { DonutChart, LineChart, resolveBlueBlackColor } from "../components/Charts";
 import { Icon } from "../components/Icons";
 import {
   CardDragHandle,
   ExpandableCardSheet,
-  MotionTooltip,
+  ReorderableSurface,
+  ReorderGridGroup,
   usePersistedCardOrder,
 } from "../components/MotionPatterns";
 import { PageHeroCard } from "../components/Wallpapers";
@@ -87,12 +90,8 @@ export function DashboardView({
 
   const {
     orderedItems: stats,
-    draggingId,
-    setDraggingId,
-    swapIds,
-    shuffleOrder,
-    resetOrder,
-    hasCustomOrder,
+    orderedIds,
+    setReorderedIds,
   } = usePersistedCardOrder("ft_order_kpis", baseStats);
 
   const selectedStat = stats.find((s) => s.id === statModal) || null;
@@ -104,86 +103,59 @@ export function DashboardView({
         title={`${t.welcomeBack}, ${firstName}`}
         subtitle={summary.reference_month}
         wallpaperCss={wallpaperCss}
-        rightSlot={
-          <div style={{ display: "flex", gap: 6 }}>
-            <MotionTooltip content="Shuffle KPI card order">
-              <button type="button" className="btn btn--ghost btn--sm" onClick={shuffleOrder}>
-                <Icon name="shuffle" /> Shuffle
-              </button>
-            </MotionTooltip>
-            {hasCustomOrder && (
-              <button type="button" className="btn btn--subtle btn--sm" onClick={resetOrder}>
-                Reset
-              </button>
-            )}
-          </div>
-        }
       >
         <button className="btn btn--primary" onClick={openAddTx}>
           <Icon name="plus" /> {t.addTransaction}
         </button>
       </PageHeroCard>
 
-      <div className="stat-grid">
+      <ReorderGridGroup values={orderedIds} onReorder={setReorderedIds} className="stat-grid">
         {stats.map((s) => {
           const cardLayoutId = `appstore-kpi-${s.id}`;
           return (
-            <motion.div
-              key={s.id}
-              layout
-              layoutId={cardLayoutId}
-              transition={{ type: "spring", stiffness: 410, damping: 33 }}
-              className={"stat" + (draggingId === s.id ? " mp-card-dragging" : "")}
-              onClick={() => setStatModal(s.id)}
-              onDragOver={(e) => {
-                e.preventDefault();
-                if (draggingId && draggingId !== s.id) {
-                  swapIds(draggingId, s.id);
-                }
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDraggingId(null);
-              }}
-            >
-              <div className="stat__top">
-                <motion.span layoutId={`${cardLayoutId}-title`} className="stat__label">
-                  {s.label}
-                </motion.span>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <span className={`stat__ic ${s.variant}`}>
-                    <Icon name={s.icon} />
+            <ReorderableSurface key={s.id} id={s.id} variant="card">
+              <motion.div
+                layoutId={cardLayoutId}
+                transition={{ type: "spring", stiffness: 410, damping: 33 }}
+                className="stat"
+                style={{ height: "100%" }}
+                onClick={() => setStatModal(s.id)}
+              >
+                <div className="stat__top">
+                  <motion.span layout="position" layoutId={`${cardLayoutId}-title`} className="stat__label">
+                    {s.label}
+                  </motion.span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <span className={`stat__ic ${s.variant}`}>
+                      <Icon name={s.icon} />
+                    </span>
+                    <CardDragHandle dots={6} tooltip="Drag to reorder card" />
                   </span>
-                  <CardDragHandle
-                    id={s.id}
-                    onStartDrag={setDraggingId}
-                    onEndDrag={() => setDraggingId(null)}
-                  />
-                </span>
-              </div>
-              <motion.div layoutId={`${cardLayoutId}-val`} className="stat__val num">
-                {s.val}
+                </div>
+                <motion.div layout="position" layoutId={`${cardLayoutId}-val`} className="stat__val num">
+                  {s.val}
+                </motion.div>
+                {s.delta && (
+                  <div className={"stat__delta " + (s.down ? "down" : "up")}>
+                    <Icon name={s.up ? "trendUp" : "trendDown"} />
+                    {s.delta}
+                  </div>
+                )}
+                {s.progress != null && (
+                  <div className="bar" style={{ marginTop: 12 }}>
+                    <motion.i
+                      initial={{ width: 0 }}
+                      animate={{ width: `${Math.min(100, s.progress)}%` }}
+                      transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                      style={{ background: "var(--blue-600)" }}
+                    />
+                  </div>
+                )}
               </motion.div>
-              {s.delta && (
-                <div className={"stat__delta " + (s.down ? "down" : "up")}>
-                  <Icon name={s.up ? "trendUp" : "trendDown"} />
-                  {s.delta}
-                </div>
-              )}
-              {s.progress != null && (
-                <div className="bar" style={{ marginTop: 12 }}>
-                  <motion.i
-                    initial={{ width: 0 }}
-                    animate={{ width: `${Math.min(100, s.progress)}%` }}
-                    transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-                    style={{ background: "var(--blue-600)" }}
-                  />
-                </div>
-              )}
-            </motion.div>
+            </ReorderableSurface>
           );
         })}
-      </div>
+      </ReorderGridGroup>
 
       <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 18, marginTop: 18 }}>
         <div className="card card--pad">
@@ -305,9 +277,14 @@ export function DashboardView({
                   style={{ padding: "11px 0", borderBottom: "1px solid var(--line)" }}
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
-                    <span className={"bare-icon " + (pos ? "bare-icon--blue" : "")}>
-                      <Icon name={pos ? "trendUp" : "trendDown"} />
-                    </span>
+                    <MerchantLogo
+                      description={tx.description}
+                      merchantName={tx.merchant_name}
+                      logoUrl={tx.merchant_logo_url}
+                      categoryIcon={tx.category_icon}
+                      txType={tx.type}
+                      size={32}
+                    />
                     <div style={{ minWidth: 0 }}>
                       <div
                         className="cell-strong"
@@ -407,12 +384,22 @@ function StatSheetBody({
               border: "1px solid var(--border)",
               borderRadius: "var(--r-sm)",
               marginBottom: 8,
+              gap: 12,
             }}
           >
-            <div>
-              <div style={{ fontWeight: 600 }}>{a.name}</div>
-              <div className="muted" style={{ fontSize: 12, textTransform: "capitalize" }}>
-                {a.account_type}
+            <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+              <BankLogo
+                institutionName={a.institution_name}
+                accountName={a.name}
+                logoUrl={a.institution_logo_url}
+                accountType={a.account_type}
+                size={32}
+              />
+              <div>
+                <div style={{ fontWeight: 600 }}>{a.name}</div>
+                <div className="muted" style={{ fontSize: 12, textTransform: "capitalize" }}>
+                  {a.institution_name ? `${a.institution_name} · ${a.account_type}` : a.account_type}
+                </div>
               </div>
             </div>
             <span className="num" style={{ fontWeight: 700, fontSize: 16 }}>
@@ -441,17 +428,30 @@ function StatSheetBody({
       : transactions.filter((t) => t.type === "debit");
 
   return (
-    <div style={{ maxHeight: 340, overflowY: "auto" }}>
+    <BaseScrollArea
+      maxHeight={340}
+      contentStyle={{ paddingRight: 12 }}
+    >
       {list.slice(0, 25).map((tx) => (
         <div
           key={tx.id}
           className="between"
-          style={{ padding: "10px 0", borderBottom: "1px solid var(--line)" }}
+          style={{ padding: "10px 0", borderBottom: "1px solid var(--line)", gap: 12 }}
         >
-          <div>
-            <div className="cell-strong">{tx.description}</div>
-            <div className="muted" style={{ fontSize: 12 }}>
-              {fmtDate(tx.transaction_date)} · {tx.category_name}
+          <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
+            <MerchantLogo
+              description={tx.description}
+              merchantName={tx.merchant_name}
+              logoUrl={tx.merchant_logo_url}
+              categoryIcon={tx.category_icon}
+              txType={tx.type}
+              size={30}
+            />
+            <div style={{ minWidth: 0 }}>
+              <div className="cell-strong">{tx.description}</div>
+              <div className="muted" style={{ fontSize: 12 }}>
+                {fmtDate(tx.transaction_date)} · {tx.category_name}
+              </div>
             </div>
           </div>
           <span className={(toNum(tx.signed_amount) >= 0 ? "amt-pos" : "amt-neg") + " num"}>
@@ -459,6 +459,6 @@ function StatSheetBody({
           </span>
         </div>
       ))}
-    </div>
+    </BaseScrollArea>
   );
 }

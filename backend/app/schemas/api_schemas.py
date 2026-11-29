@@ -13,9 +13,13 @@ class PreferencesSchema(BaseModel):
     avatar_style: str = Field(default="notionists", max_length=40)
     avatar_seed: Optional[str] = Field(default=None, max_length=80)
     avatar_bg: str = Field(default="0352ff", max_length=16)
-    font_preset: Literal["modern", "heritage", "fintech"] = "modern"
+    custom_avatar_url: Optional[str] = Field(default=None, max_length=2048)
+    font_preset: Literal["modern", "heritage", "fintech"] = "fintech"
     card_wallpaper: str = Field(default="contour-blue", max_length=60)
     custom_wallpaper_url: Optional[str] = Field(default=None, max_length=500)
+    header_pattern: str = Field(default="topography", max_length=60)
+    custom_header_pattern_url: Optional[str] = Field(default=None, max_length=500)
+    icon_style: Literal["line", "3d-vault", "3d-fluent"] = "line"
 
 
 class RegisterRequest(BaseModel):
@@ -37,6 +41,7 @@ class UserRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+    clerk_user_id: Optional[str] = None
     email: EmailStr
     username: Optional[str] = None
     full_name: Optional[str] = None
@@ -103,6 +108,10 @@ class AccountRead(BaseModel):
     current_balance: Decimal
     money_in: Decimal = Decimal("0.00")
     money_out: Decimal = Decimal("0.00")
+    institution_name: Optional[str] = None
+    institution_logo_url: Optional[str] = None
+    mask: Optional[str] = None
+    is_plaid_linked: bool = False
     is_active: bool
     recent_transactions: list[AccountMiniTx] = []
 
@@ -170,15 +179,20 @@ class TransactionRead(BaseModel):
     id: uuid.UUID
     account_id: uuid.UUID
     account_name: str
+    account_institution_name: Optional[str] = None
+    account_logo_url: Optional[str] = None
     category_id: uuid.UUID
     category_name: str
     category_color: str
+    category_icon: Optional[str] = None
     user_id: uuid.UUID
     amount: Decimal
     signed_amount: Decimal
     transaction_date: date
     type: TxTypeLiteral
     description: Optional[str] = None
+    merchant_name: Optional[str] = None
+    merchant_logo_url: Optional[str] = None
     reference_no: Optional[str] = None
     is_reconciled: bool
     created_at: datetime
@@ -355,3 +369,60 @@ class CSVImportResult(BaseModel):
     imported_count: int
     skipped_duplicates: int
     errors: list[str] = []
+
+
+# ---------- Plaid Open Banking ----------
+class PlaidItemRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    item_id: str
+    institution_id: Optional[str] = None
+    institution_name: Optional[str] = None
+    institution_logo_url: Optional[str] = None
+    country_codes: str
+    status: str
+    account_count: int = 0
+    last_synced_at: Optional[datetime] = None
+    created_at: datetime
+
+
+class PlaidStatusResponse(BaseModel):
+    configured: bool
+    environment: str
+    country_codes: list[str]
+    redirect_uri_configured: bool
+    items: list[PlaidItemRead] = []
+
+
+class PlaidLinkTokenRequest(BaseModel):
+    country_codes: Optional[list[str]] = None
+    language: Optional[str] = None
+
+
+class PlaidLinkTokenResponse(BaseModel):
+    link_token: str
+    expiration: Optional[str] = None
+    environment: str
+    country_codes: list[str]
+
+
+class PlaidExchangeRequest(BaseModel):
+    public_token: str = Field(min_length=4, max_length=512)
+    institution_id: Optional[str] = Field(default=None, max_length=64)
+    institution_name: Optional[str] = Field(default=None, max_length=120)
+    country_codes: Optional[list[str]] = None
+
+
+class PlaidSandboxConnectRequest(BaseModel):
+    institution_id: str = Field(default="ins_109508", max_length=64)
+    institution_name: str = Field(default="First Platypus Bank (Sandbox)", max_length=120)
+
+
+class PlaidSyncResponse(BaseModel):
+    item: PlaidItemRead
+    accounts_linked: int
+    transactions_added: int
+    transactions_modified: int
+    transactions_removed: int
+    status_note: Optional[str] = None

@@ -23,6 +23,17 @@ class Settings(BaseSettings):
     COOKIE_NAME: str = "ft_access_token"
     REFRESH_COOKIE_NAME: str = "ft_refresh_token"
 
+    CLERK_PUBLISHABLE_KEY: str = "pk_test_dGVuZGVyLXdhcnRob2ctNzYzNi5jbGVyay5hY2NvdW50cy5kZXYk"
+    CLERK_ISSUER: str = ""
+    CLERK_JWKS_URL: str = ""
+
+    PLAID_CLIENT_ID: str = ""
+    PLAID_SECRET: str = ""
+    PLAID_ENV: str = "sandbox"
+    PLAID_COUNTRY_CODES: str = "PL,FR,DE,ES,NL,IE"
+    PLAID_REDIRECT_URI: str = ""
+    PLAID_WEBHOOK_URL: str = ""
+
     CORS_ORIGINS: str = "http://localhost,http://localhost:3000,http://localhost:5173"
     REPORTS_DIR: str = str(Path(__file__).resolve().parents[2] / "generated_reports")
 

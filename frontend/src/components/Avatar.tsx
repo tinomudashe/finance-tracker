@@ -68,25 +68,84 @@ export function buildDiceBearDataUri({
   }).toDataUri();
 }
 
+/**
+ * Rasterizes a DiceBear avatar SVG into a high-DPI PNG File suitable for
+ * Clerk's `user.setProfileImage({ file })` upload endpoint.
+ */
+export async function rasterizeDiceBearPngFile({
+  styleId = "notionists",
+  seed = "FinanceTrace",
+  bg = "0352ff",
+  size = 256,
+}: {
+  styleId?: string;
+  seed?: string;
+  bg?: string;
+  size?: number;
+}): Promise<File> {
+  const svgDataUri = buildDiceBearDataUri({ styleId, seed, bg, size });
+
+  return new Promise<File>((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Canvas context unavailable for avatar export"));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, size, size);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              reject(new Error("Failed to encode avatar PNG"));
+              return;
+            }
+            resolve(new File([blob], `financetrace-${styleId}.png`, { type: "image/png" }));
+          },
+          "image/png",
+          1
+        );
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error("Avatar rasterization failed"));
+      }
+    };
+    img.onerror = () => reject(new Error("Unable to load generated DiceBear SVG"));
+    img.src = svgDataUri;
+  });
+}
+
 export function UserAvatar({
   user,
   size = 36,
+  imageUrlOverride,
   onClick,
   title,
 }: {
   user: Pick<User, "full_name" | "email" | "preferences">;
   size?: number;
+  imageUrlOverride?: string | null;
   onClick?: () => void;
   title?: string;
 }) {
   const styleId = user.preferences?.avatar_style || "notionists";
   const seed = user.preferences?.avatar_seed || user.full_name || user.email || "User";
   const bg = user.preferences?.avatar_bg || "0352ff";
+  const customPhotoUrl =
+    styleId === "clerk-photo"
+      ? imageUrlOverride || user.preferences?.custom_avatar_url || null
+      : null;
 
-  const uri = useMemo(
+  const diceBearUri = useMemo(
     () => buildDiceBearDataUri({ styleId, seed, bg, size: size * 2 }),
     [styleId, seed, bg, size]
   );
+
+  const resolvedSrc = customPhotoUrl || diceBearUri;
 
   if (onClick) {
     return (
@@ -97,7 +156,11 @@ export function UserAvatar({
         onClick={onClick}
         title={title || "Customize avatar"}
       >
-        <img src={uri} alt={user.full_name || user.email} />
+        <img
+          src={resolvedSrc}
+          alt={user.full_name || user.email}
+          style={{ objectFit: "cover" }}
+        />
       </button>
     );
   }
@@ -108,7 +171,11 @@ export function UserAvatar({
       style={{ width: size, height: size }}
       title={title || user.full_name || user.email}
     >
-      <img src={uri} alt={user.full_name || user.email} />
+      <img
+        src={resolvedSrc}
+        alt={user.full_name || user.email}
+        style={{ objectFit: "cover" }}
+      />
     </div>
   );
 }
@@ -133,9 +200,9 @@ export function AvatarPicker({
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div className="between" style={{ flexWrap: "wrap", gap: 12 }}>
         <div>
-          <div style={{ fontWeight: 700, fontSize: 14 }}>DiceBear Avatar Studio</div>
+          <div style={{ fontWeight: 700, fontSize: 14 }}>Avatar Studio</div>
           <div className="muted" style={{ fontSize: 12.5 }}>
-            Choose from 12 DiceBear styles and customize your seed or background shade.
+            Choose an illustrated avatar style, customize its look, or pick a background color.
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -160,15 +227,15 @@ export function AvatarPicker({
 
       <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
         <div className="field" style={{ flex: 1, minWidth: 220 }}>
-          <label>Avatar Seed</label>
+          <label>Customize Look</label>
           <BaseInput
             value={seed}
-            placeholder="Type any name or phrase…"
+            placeholder="Type any name or word…"
             onChange={(e) => onChange({ styleId, seed: e.target.value, bg })}
           />
         </div>
         <button type="button" className="btn btn--ghost" style={{ height: 46 }} onClick={randomizeSeed}>
-          <Icon name="shuffle" /> Randomize Seed
+          <Icon name="shuffle" /> New Variation
         </button>
       </div>
 

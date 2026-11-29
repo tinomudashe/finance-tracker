@@ -1,14 +1,36 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { AvatarPicker, buildDiceBearDataUri, DICEBEAR_STYLES } from "../components/Avatar";
+import {
+  AvatarPicker,
+  buildDiceBearDataUri,
+  DICEBEAR_STYLES,
+  UserAvatar,
+} from "../components/Avatar";
 import {
   AppToastProvider,
   BaseDatePicker,
+  BaseScrollArea,
   BaseSelect,
   LanguageDropdown,
   showAppToast,
 } from "../components/BaseControls";
+import {
+  BankLogo,
+  MerchantLogo,
+  resolveBankBrand,
+  resolveMerchantBrand,
+} from "../components/BrandLogos";
 import { BarChart, DonutChart, LineChart } from "../components/Charts";
+import {
+  configureClerkBridge,
+  hasAccessToken,
+  hasClerkBridge,
+  setAccessToken,
+} from "../api/client";
+import {
+  buildFinanceTraceClerkAppearance,
+  CLERK_PUBLISHABLE_KEY,
+} from "../components/ClerkPortal";
 import { Icon } from "../components/Icons";
 import {
   AnimatedNotificationsList,
@@ -16,10 +38,35 @@ import {
   MotionTooltipProvider,
   SkeletonShimmer,
 } from "../components/MotionPatterns";
-import { PEXELS_WALLPAPERS, resolveWallpaperCss } from "../components/Wallpapers";
+import {
+  HEADER_PATTERNS,
+  PEXELS_WALLPAPERS,
+  resolveHeaderPatternCss,
+  resolveWallpaperCss,
+} from "../components/Wallpapers";
+import { EU_PLAID_COUNTRIES } from "../components/PlaidConnectModal";
+import { AccountsView } from "../features/AccountsView";
 import { AuthView } from "../features/AuthView";
 import { DashboardView } from "../features/DashboardView";
+import { SettingsView } from "../features/SettingsView";
+import { TransactionsView } from "../features/TransactionsView";
 import { fmtK, fmtMoney, LABELS, userInitials } from "../utils/format";
+
+if (typeof globalThis.IntersectionObserver === "undefined") {
+  globalThis.IntersectionObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof IntersectionObserver;
+}
+
+if (typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+}
 
 describe("FinanceTrace formatting & i18n utilities", () => {
   it("formats positive and negative amounts across USD, EUR, and GBP", () => {
@@ -42,7 +89,7 @@ describe("Motion.dev Patterns, Base UI Controls & Views", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Create Account" }));
     expect(screen.getByLabelText("Full name")).toBeInTheDocument();
-    expect(screen.getByText("Choose Avatar Style (DiceBear)")).toBeInTheDocument();
+    expect(screen.getByText("Choose Avatar Style")).toBeInTheDocument();
   });
 
   it("renders Base UI Toast, LanguageDropdown, BaseSelect, and BaseDatePicker", () => {
@@ -50,7 +97,7 @@ describe("Motion.dev Patterns, Base UI Controls & Views", () => {
     const onSelect = vi.fn();
     const onDate = vi.fn();
 
-    render(
+    const { container } = render(
       <AppToastProvider>
         <LanguageDropdown language="en" onSelectLanguage={onLang} />
         <BaseSelect
@@ -62,12 +109,18 @@ describe("Motion.dev Patterns, Base UI Controls & Views", () => {
           ]}
         />
         <BaseDatePicker value="2026-05-28" onChange={onDate} />
+        <BaseScrollArea maxHeight={160} keepMounted>
+          <div style={{ height: 420 }}>Scrollable ledger content</div>
+        </BaseScrollArea>
       </AppToastProvider>
     );
 
     expect(screen.getByText("EN")).toBeInTheDocument();
     expect(screen.getByText("USD — US Dollar")).toBeInTheDocument();
     expect(screen.getByText("28 May 2026")).toBeInTheDocument();
+    expect(screen.getByText("Scrollable ledger content")).toBeInTheDocument();
+    expect(container.querySelector(".bui-scroll-viewport")).not.toBeNull();
+    expect(container.querySelector(".bui-scrollbar__thumb")).not.toBeNull();
 
     act(() => {
       showAppToast("Budget saved via Base UI");
@@ -137,6 +190,26 @@ describe("Motion.dev Patterns, Base UI Controls & Views", () => {
     expect(DICEBEAR_STYLES.length).toBeGreaterThanOrEqual(12);
     const uri = buildDiceBearDataUri({ styleId: "lorelei", seed: "Daniel", bg: "05070a" });
     expect(uri.startsWith("data:image/svg+xml")).toBe(true);
+
+    const { container: clerkPhotoContainer } = render(
+      <UserAvatar
+        user={{
+          full_name: "Daniel Brooks",
+          email: "d@example.com",
+          preferences: {
+            theme: "light",
+            language: "en",
+            currency: "USD",
+            avatar_style: "clerk-photo",
+            custom_avatar_url: "https://img.clerk.com/mock-avatar.png",
+          },
+        }}
+        size={68}
+      />
+    );
+    expect(
+      clerkPhotoContainer.querySelector('img[src="https://img.clerk.com/mock-avatar.png"]')
+    ).not.toBeNull();
 
     fireEvent.click(screen.getByText("Lorelei"));
     expect(onChange).toHaveBeenCalledWith({
@@ -231,16 +304,251 @@ describe("Motion.dev Patterns, Base UI Controls & Views", () => {
 
     expect(screen.getByText("Welcome back, Daniel")).toBeInTheDocument();
     expect(screen.getByText("61%")).toBeInTheDocument();
-
-    // Test Shuffle reorder button (js-reorder-items)
-    fireEvent.click(screen.getByText("Shuffle"));
-    expect(screen.getByText("Reset")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("Reset"));
+    expect(screen.queryByText("Shuffle")).toBeNull();
+    expect(screen.queryByText("Reset")).toBeNull();
 
     // Click Net Worth KPI card to open App Store shared-layout sheet (js-app-store)
     fireEvent.click(screen.getByText("Net Worth"));
     expect(screen.getByText("Net worth breakdown")).toBeInTheDocument();
     expect(screen.getByText("Everyday Checking")).toBeInTheDocument();
+  });
+
+  it("renders 6-dot hover handles on Transactions fixed-grid ledger and 2-dot hover handles on Categories", () => {
+    const mockUser = {
+      id: "u1",
+      email: "daniel.brooks@gmail.com",
+      username: "danielbrooks",
+      full_name: "Daniel Brooks",
+      is_active: true,
+      preferences: {
+        theme: "light" as const,
+        language: "en" as const,
+        currency: "USD" as const,
+      },
+      created_at: "2026-05-01T00:00:00Z",
+    };
+
+    const { container: txContainer } = render(
+      <MotionTooltipProvider>
+        <TransactionsView
+          transactions={[
+            {
+              id: "tx-1",
+              user_id: "u1",
+              account_id: "a1",
+              account_name: "Everyday Checking",
+              category_id: "c1",
+              category_name: "Groceries",
+              category_color: "#0352ff",
+              amount: 84.5,
+              signed_amount: -84.5,
+              transaction_date: "2026-05-24",
+              type: "debit",
+              description: "FreshMart Market",
+              reference_no: null,
+              is_reconciled: true,
+              created_at: "2026-05-24T10:00:00Z",
+            },
+          ]}
+          accounts={[
+            {
+              id: "a1",
+              user_id: "u1",
+              name: "Everyday Checking",
+              account_type: "checking",
+              currency: "USD",
+              opening_balance: 1000,
+              current_balance: 915.5,
+              money_in: 0,
+              money_out: -84.5,
+              is_active: true,
+              recent_transactions: [],
+            },
+          ]}
+          categories={[
+            {
+              id: "c1",
+              user_id: "u1",
+              parent_id: null,
+              is_system: false,
+              name: "Groceries",
+              type: "expense",
+              color: "#0352ff",
+              icon: "shopping",
+            },
+          ]}
+          currency="USD"
+          externalSearch=""
+          onExternalSearchChange={vi.fn()}
+          onOpenAdd={vi.fn()}
+          onChanged={vi.fn()}
+          onDuplicate={vi.fn()}
+          onDelete={vi.fn()}
+          onImported={vi.fn()}
+        />
+      </MotionTooltipProvider>
+    );
+
+    expect(txContainer.querySelector(".tx-ledger")).not.toBeNull();
+    const sixDotSvg = txContainer.querySelector('svg[data-dots="6"]');
+    expect(sixDotSvg).not.toBeNull();
+    expect(sixDotSvg?.querySelectorAll("circle").length).toBe(6);
+
+    // 3-dot row menu button reveals Edit, Duplicate, Delete actions
+    const threeDotSvg = txContainer.querySelector('svg[data-dots="3"]');
+    expect(threeDotSvg).not.toBeNull();
+    expect(threeDotSvg?.querySelectorAll("circle").length).toBe(3);
+    fireEvent.click(screen.getByLabelText("Actions for FreshMart Market"));
+    expect(screen.getByText("Edit transaction")).toBeInTheDocument();
+    expect(screen.getByText("Duplicate")).toBeInTheDocument();
+    expect(screen.getByText("Delete")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Edit transaction"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByText("Auto-tag")).toBeNull();
+
+    const onUserUpdated = vi.fn();
+    const { container: settingsContainer } = render(
+      <MotionTooltipProvider>
+        <SettingsView
+          user={mockUser}
+          categories={[
+            {
+              id: "c1",
+              user_id: "u1",
+              parent_id: null,
+              is_system: false,
+              name: "Groceries",
+              type: "expense",
+              color: "#0352ff",
+              icon: "shopping",
+            },
+            {
+              id: "c2",
+              user_id: "u1",
+              parent_id: null,
+              is_system: false,
+              name: "Salary",
+              type: "income",
+              color: "#0b0f17",
+              icon: "briefcase",
+            },
+          ]}
+          notifications={[]}
+          onUserUpdated={onUserUpdated}
+          onCategoriesChanged={vi.fn()}
+          onError={vi.fn()}
+        />
+      </MotionTooltipProvider>
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: /Categories/i }));
+    const catSixDotSvg = settingsContainer.querySelector('svg[data-dots="6"]');
+    expect(catSixDotSvg).not.toBeNull();
+    expect(catSixDotSvg?.querySelectorAll("circle").length).toBe(6);
+
+    // Preferences tab applies changes immediately with NO Save preferences button
+    fireEvent.click(screen.getByRole("tab", { name: /Preferences/i }));
+    expect(screen.queryByText("Icon Style (Line vs. 3D Icons)")).toBeNull();
+    expect(screen.queryByText(/Save preferences/i)).toBeNull();
+    expect(screen.getByText("Card Header Pattern")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Dark" }));
+    expect(onUserUpdated).toHaveBeenCalledWith(
+      expect.objectContaining({
+        preferences: expect.objectContaining({ theme: "dark" }),
+      })
+    );
+
+    // Verify Card Header Patterns & Card-scoped 3D Icons (forceStyle="3d-vault" | "3d-fluent")
+    expect(HEADER_PATTERNS.length).toBeGreaterThanOrEqual(7);
+    expect(resolveHeaderPatternCss({ theme: "light", language: "en", currency: "USD", header_pattern: "guilloche" })).toContain(
+      "data:image/svg+xml"
+    );
+    expect(resolveHeaderPatternCss({ theme: "light", language: "en", currency: "USD", header_pattern: "none" })).toBe(
+      "none"
+    );
+
+    const { container: icon3dContainer } = render(
+      <div>
+        <Icon name="wallet" forceStyle="3d-vault" />
+        <Icon name="utensils" forceStyle="3d-fluent" />
+      </div>
+    );
+    expect(icon3dContainer.querySelector('svg[data-icon-3d="vault"]')).not.toBeNull();
+    expect(icon3dContainer.querySelector('img[data-icon-3d="fluent"]')).not.toBeNull();
+
+    // Verify Clerk publishable key & bespoke Blue/Black zero-shadow appearance theme
+    expect(CLERK_PUBLISHABLE_KEY.startsWith("pk_")).toBe(true);
+    const lightClerkTheme = buildFinanceTraceClerkAppearance(false);
+    const darkClerkTheme = buildFinanceTraceClerkAppearance(true);
+    expect(lightClerkTheme.variables.colorPrimary).toBe("#0352ff");
+    expect(lightClerkTheme.variables.colorBackground).toBe("#ffffff");
+    expect(darkClerkTheme.variables.colorBackground).toBe("#0b0f17");
+    expect(lightClerkTheme.elements.formButtonPrimary).toBe("ft-cl-primary-btn");
+    expect(lightClerkTheme.elements.socialButtonsBlockButton).toBe("ft-cl-social-btn");
+
+    // Verify synchronous Clerk bridge & local demo token helpers prevent race loops
+    expect(hasClerkBridge()).toBe(false);
+    configureClerkBridge({ getToken: async () => "mock_rs256_jwt", email: "user@example.com" });
+    expect(hasClerkBridge()).toBe(true);
+    configureClerkBridge(null);
+    expect(hasClerkBridge()).toBe(false);
+    setAccessToken("demo_tok");
+    expect(hasAccessToken()).toBe(true);
+    setAccessToken(null);
+    expect(hasAccessToken()).toBe(false);
+
+    // Verify client-ready Bank & Merchant Brand Logos (Uber, KFC, ING, Revolut) & AccountsView
+    expect(EU_PLAID_COUNTRIES.some((c) => c.code === "PL" && c.label === "Poland")).toBe(true);
+    expect(EU_PLAID_COUNTRIES.some((c) => c.code === "FR" && c.label === "France")).toBe(true);
+    expect(resolveMerchantBrand("Uber — Airport Ride")?.id).toBe("uber");
+    expect(resolveMerchantBrand("Uber Eats — Dinner")?.id).toBe("ubereats");
+    expect(resolveMerchantBrand("KFC — Family Bucket")?.id).toBe("kfc");
+    expect(resolveBankBrand("ING Bank")?.id).toBe("ing");
+    expect(resolveBankBrand("Revolut")?.id).toBe("revolut");
+
+    const { container: logosContainer } = render(
+      <div>
+        <BankLogo institutionName="ING Bank" size={36} />
+        <MerchantLogo description="KFC — Family Bucket" txType="debit" size={32} />
+        <MerchantLogo description="Uber — Airport Ride" txType="debit" size={32} />
+      </div>
+    );
+    expect(logosContainer.querySelector('[data-brand-logo="ing"]')).not.toBeNull();
+    expect(logosContainer.querySelector('[data-merchant-logo="kfc"]')).not.toBeNull();
+    expect(logosContainer.querySelector('[data-merchant-logo="uber"]')).not.toBeNull();
+
+    render(
+      <MotionTooltipProvider>
+        <AccountsView
+          accounts={[
+            {
+              id: "pa-1",
+              user_id: "u1",
+              name: "ING Bank · Konto Direct EUR",
+              account_type: "checking",
+              currency: "EUR",
+              opening_balance: 850,
+              current_balance: 4250.75,
+              money_in: 3500,
+              money_out: -99.25,
+              institution_name: "ING Bank",
+              mask: "4821",
+              is_plaid_linked: true,
+              is_active: true,
+              recent_transactions: [],
+            },
+          ]}
+          transactions={[]}
+          currency="EUR"
+          language="pl"
+          onChanged={vi.fn()}
+          onError={vi.fn()}
+        />
+      </MotionTooltipProvider>
+    );
+    expect(screen.getByText("Connect Bank")).toBeInTheDocument();
+    expect(screen.getByText("Sync Banks")).toBeInTheDocument();
+    expect(screen.getByText(/ING Bank · ••4821 · Synced/)).toBeInTheDocument();
   });
 
   it("renders standalone DonutChart, BarChart, and LineChart SVG primitives", () => {

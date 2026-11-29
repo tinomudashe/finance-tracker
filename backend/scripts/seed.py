@@ -34,7 +34,7 @@ async def seed_demo_data(db: AsyncSession) -> User:
             prefs["avatar_bg"] = "0052ff"
             changed = True
         if "font_preset" not in prefs:
-            prefs["font_preset"] = "modern"
+            prefs["font_preset"] = "fintech"
             changed = True
         if "card_wallpaper" not in prefs:
             prefs["card_wallpaper"] = "contour-blue"
@@ -83,7 +83,7 @@ async def seed_demo_data(db: AsyncSession) -> User:
             "avatar_style": "notionists",
             "avatar_seed": "Daniel Brooks",
             "avatar_bg": "0352ff",
-            "font_preset": "modern",
+            "font_preset": "fintech",
             "card_wallpaper": "contour-blue",
         },
     )
@@ -92,20 +92,22 @@ async def seed_demo_data(db: AsyncSession) -> User:
 
     # Opening balances calibrated so May 2026 balances match the prototype's realistic state
     acct_specs = [
-        ("Everyday Checking", "checking", "USD", Decimal("2200.00")),
-        ("High-Yield Savings", "savings", "USD", Decimal("25400.00")),
-        ("Brokerage", "investment", "USD", Decimal("18100.00")),
-        ("Travel Rewards Card", "credit", "USD", Decimal("500.00")),
-        ("Cash Wallet", "cash", "USD", Decimal("400.00")),
+        ("Everyday Checking", "checking", "USD", Decimal("2200.00"), "Chase", "4821"),
+        ("High-Yield Savings", "savings", "USD", Decimal("25400.00"), "Revolut", "9014"),
+        ("Brokerage", "investment", "USD", Decimal("18100.00"), "Fidelity", "7720"),
+        ("Travel Rewards Card", "credit", "USD", Decimal("500.00"), "American Express", "1008"),
+        ("Cash Wallet", "cash", "USD", Decimal("400.00"), None, None),
     ]
     accounts: dict[str, Account] = {}
-    for name, atype, cur, opening in acct_specs:
+    for name, atype, cur, opening, inst_name, acct_mask in acct_specs:
         acct = Account(
             user_id=user.id,
             name=name,
             account_type=atype,
             currency=cur,
             opening_balance=opening,
+            institution_name=inst_name,
+            mask=acct_mask,
         )
         db.add(acct)
         accounts[name] = acct
@@ -186,28 +188,28 @@ async def seed_demo_data(db: AsyncSession) -> User:
 
     # Detailed May 2026 transactions matching prototype (including over-budget Dining > $350)
     may_txns = [
-        (date(2026, 5, 28), "Everyday Checking", "Salary", "credit", Decimal("6200.00"), "Monthly salary — Northwind Labs"),
-        (date(2026, 5, 27), "Cash Wallet", "Dining", "debit", Decimal("68.40"), "Lunch — Café Verde"),
-        (date(2026, 5, 26), "Travel Rewards Card", "Utilities", "debit", Decimal("158.20"), "Electricity — GridPower"),
+        (date(2026, 5, 28), "Everyday Checking", "Salary", "credit", Decimal("6200.00"), "Monthly salary — Stripe Payroll"),
+        (date(2026, 5, 27), "Cash Wallet", "Dining", "debit", Decimal("68.40"), "KFC — Family Bucket & Drinks"),
+        (date(2026, 5, 26), "Travel Rewards Card", "Utilities", "debit", Decimal("158.20"), "Orange — Fiber & Mobile Plan"),
         (date(2026, 5, 25), "Everyday Checking", "Rent", "debit", Decimal("1450.00"), "Apartment rent — May"),
-        (date(2026, 5, 24), "Everyday Checking", "Freelance", "credit", Decimal("850.00"), "Design retainer — Atlas Co."),
+        (date(2026, 5, 24), "Everyday Checking", "Freelance", "credit", Decimal("850.00"), "PayPal — Design Retainer"),
         (date(2026, 5, 23), "Travel Rewards Card", "Groceries", "debit", Decimal("232.65"), "Weekly groceries — FreshMart"),
-        (date(2026, 5, 22), "Travel Rewards Card", "Transport", "debit", Decimal("119.00"), "Monthly transit pass"),
-        (date(2026, 5, 21), "Everyday Checking", "Shopping", "debit", Decimal("119.99"), "Running shoes — Stride"),
+        (date(2026, 5, 22), "Travel Rewards Card", "Transport", "debit", Decimal("119.00"), "Shell — Fuel & Highway Pass"),
+        (date(2026, 5, 21), "Everyday Checking", "Shopping", "debit", Decimal("119.99"), "Nike — Running Shoes"),
         (date(2026, 5, 20), "Brokerage", "Investment", "credit", Decimal("142.30"), "Dividend — Index Fund"),
-        (date(2026, 5, 19), "Travel Rewards Card", "Dining", "debit", Decimal("185.50"), "Dinner — Sora Sushi"),
-        (date(2026, 5, 18), "Everyday Checking", "Healthcare", "debit", Decimal("42.10"), "Pharmacy — Wellbridge"),
-        (date(2026, 5, 16), "Travel Rewards Card", "Entertainment", "debit", Decimal("96.00"), "Concert tickets"),
+        (date(2026, 5, 19), "Travel Rewards Card", "Dining", "debit", Decimal("185.50"), "Uber Eats — Dinner Order"),
+        (date(2026, 5, 18), "Everyday Checking", "Healthcare", "debit", Decimal("42.10"), "Rossmann — Pharmacy & Care"),
+        (date(2026, 5, 16), "Travel Rewards Card", "Entertainment", "debit", Decimal("96.00"), "Apple — App Store & Storage"),
         (date(2026, 5, 15), "Everyday Checking", "Transfer", "transfer", Decimal("1000.00"), "Transfer to High-Yield Savings"),
-        (date(2026, 5, 14), "Travel Rewards Card", "Groceries", "debit", Decimal("88.20"), "Groceries — FreshMart"),
-        (date(2026, 5, 12), "Travel Rewards Card", "Utilities", "debit", Decimal("64.00"), "Internet — FiberOne"),
-        (date(2026, 5, 11), "Cash Wallet", "Dining", "debit", Decimal("86.75"), "Coffee & team lunch — Roast House"),
-        (date(2026, 5, 9), "Travel Rewards Card", "Shopping", "debit", Decimal("54.30"), "Home supplies — Nestwell"),
-        (date(2026, 5, 7), "Travel Rewards Card", "Transport", "debit", Decimal("23.40"), "Ride share"),
-        (date(2026, 5, 5), "Everyday Checking", "Freelance", "credit", Decimal("480.00"), "Logo project — Bloom Studio"),
-        (date(2026, 5, 3), "Travel Rewards Card", "Entertainment", "debit", Decimal("31.97"), "Streaming bundle"),
+        (date(2026, 5, 14), "Travel Rewards Card", "Groceries", "debit", Decimal("88.20"), "Lidl — Weekly Groceries"),
+        (date(2026, 5, 12), "Travel Rewards Card", "Utilities", "debit", Decimal("64.00"), "T-Mobile — Home Internet"),
+        (date(2026, 5, 11), "Cash Wallet", "Dining", "debit", Decimal("86.75"), "Starbucks — Coffee & Team Lunch"),
+        (date(2026, 5, 9), "Travel Rewards Card", "Shopping", "debit", Decimal("54.30"), "Amazon — Home Supplies"),
+        (date(2026, 5, 7), "Travel Rewards Card", "Transport", "debit", Decimal("23.40"), "Uber — Airport Ride"),
+        (date(2026, 5, 5), "Everyday Checking", "Freelance", "credit", Decimal("480.00"), "Wise — Client Payout"),
+        (date(2026, 5, 3), "Travel Rewards Card", "Entertainment", "debit", Decimal("31.97"), "Netflix & Spotify Subscriptions"),
         (date(2026, 5, 2), "Travel Rewards Card", "Groceries", "debit", Decimal("101.45"), "Groceries — FreshMart"),
-        (date(2026, 5, 1), "Travel Rewards Card", "Dining", "debit", Decimal("47.80"), "Brunch — Maple & Rye"),
+        (date(2026, 5, 1), "Travel Rewards Card", "Dining", "debit", Decimal("47.80"), "McDonald's — Breakfast & Coffee"),
     ]
     for tdate, acct_name, cat_name, ttype, amt, desc in may_txns:
         db.add(

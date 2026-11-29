@@ -97,8 +97,10 @@ async def register(
             "avatar_style": payload.avatar_style or "notionists",
             "avatar_seed": payload.avatar_seed or payload.full_name.strip(),
             "avatar_bg": "0352ff",
-            "font_preset": "modern",
+            "font_preset": "fintech",
             "card_wallpaper": "contour-blue",
+            "header_pattern": "topography",
+            "icon_style": "line",
         },
     )
     db.add(user)

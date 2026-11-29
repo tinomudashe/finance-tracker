@@ -31,11 +31,14 @@ services:
       target: dev
     env_file:
       - .env.example
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgresql+asyncpg://finance_user:finance_dev_pass@postgres:5432/finance_tracker
       REDIS_URL: redis://redis:6379/0
       APP_ENV: development
       PYTHONPATH: /app
+      CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY:-pk_test_dGVuZGVyLXdhcnRob2ctNzYzNi5jbGVyay5hY2NvdW50cy5kZXYk}
     volumes:
       - ./backend:/app
     ports:
@@ -77,6 +80,7 @@ services:
       - "3000:3000"
     environment:
       VITE_API_PROXY_TARGET: http://fastapi:8000
+      VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY:-pk_test_dGVuZGVyLXdhcnRob2ctNzYzNi5jbGVyay5hY2NvdW50cy5kZXYk}
     depends_on:
       - fastapi
 

@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from "react";
 import { Input } from "@base-ui/react/input";
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
+import { ScrollArea } from "@base-ui/react/scroll-area";
 import { Select } from "@base-ui/react/select";
 import { Tabs } from "@base-ui/react/tabs";
 import { Toast } from "@base-ui/react/toast";
@@ -531,6 +532,7 @@ export function SegmentedTabs<T extends string>({
               {active && (
                 <motion.span
                   layoutId={layoutId}
+                  initial={false}
                   className="bui-seg__pill"
                   transition={{ type: "spring", stiffness: 460, damping: 36 }}
                 />
@@ -544,5 +546,157 @@ export function SegmentedTabs<T extends string>({
         })}
       </Tabs.List>
     </Tabs.Root>
+  );
+}
+
+/* ============================================================
+   7. Base UI 3-Dot Row Actions Menu (@base-ui/react/menu)
+   ============================================================ */
+
+export interface RowActionItem {
+  id: string;
+  label: string;
+  icon: string;
+  danger?: boolean;
+  onSelect: () => void;
+}
+
+export function RowActionsMenu({
+  items,
+  ariaLabel = "Row actions",
+}: {
+  items: RowActionItem[];
+  ariaLabel?: string;
+}) {
+  return (
+    <Menu.Root>
+      <Menu.Trigger
+        className="bui-row-dots-btn"
+        aria-label={ariaLabel}
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          fill="currentColor"
+          data-dots="3"
+          aria-hidden="true"
+        >
+          <circle cx="3.25" cy="8" r="1.55" />
+          <circle cx="8" cy="8" r="1.55" />
+          <circle cx="12.75" cy="8" r="1.55" />
+        </svg>
+      </Menu.Trigger>
+
+      <Menu.Portal>
+        <Menu.Positioner sideOffset={6} align="end" className="bui-positioner">
+          <Menu.Popup
+            className="bui-menu-popup bui-row-menu-popup"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {items.map((item) => (
+              <Menu.Item
+                key={item.id}
+                className={"bui-menu-item" + (item.danger ? " bui-menu-item--danger" : "")}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  item.onSelect();
+                }}
+              >
+                <Icon name={item.icon} style={{ fontSize: 15 }} />
+                <span>{item.label}</span>
+              </Menu.Item>
+            ))}
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}
+
+/* ============================================================
+   8. Base UI Scroll Area (@base-ui/react/scroll-area)
+      Auto-hiding floating pill scrollbar, click-track jump,
+      smooth thumb drag, and dynamic overflow edge fade masking.
+   ============================================================ */
+
+export function BaseScrollArea({
+  children,
+  maxHeight,
+  orientation = "vertical",
+  fadeEdges = true,
+  keepMounted = false,
+  className,
+  style,
+  viewportClassName,
+  viewportStyle,
+  contentClassName,
+  contentStyle,
+}: {
+  children: React.ReactNode;
+  maxHeight?: number | string;
+  orientation?: "vertical" | "horizontal" | "both";
+  fadeEdges?: boolean;
+  keepMounted?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
+  viewportClassName?: string;
+  viewportStyle?: React.CSSProperties;
+  contentClassName?: string;
+  contentStyle?: React.CSSProperties;
+}) {
+  const showY = orientation === "vertical" || orientation === "both";
+  const showX = orientation === "horizontal" || orientation === "both";
+
+  const rootCls = ["bui-scroll-root", className].filter(Boolean).join(" ");
+  const vpCls = [
+    "bui-scroll-viewport",
+    fadeEdges && showY ? "bui-scroll-viewport--fade-y" : "",
+    viewportClassName,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <ScrollArea.Root
+      className={rootCls}
+      style={maxHeight !== undefined ? { maxHeight, ...style } : style}
+    >
+      <ScrollArea.Viewport
+        className={vpCls}
+        style={maxHeight !== undefined ? { maxHeight, ...viewportStyle } : viewportStyle}
+      >
+        <ScrollArea.Content
+          className={["bui-scroll-content", contentClassName].filter(Boolean).join(" ")}
+          style={contentStyle}
+        >
+          {children}
+        </ScrollArea.Content>
+      </ScrollArea.Viewport>
+
+      {showY && (
+        <ScrollArea.Scrollbar
+          orientation="vertical"
+          keepMounted={keepMounted}
+          className="bui-scrollbar bui-scrollbar--y"
+        >
+          <ScrollArea.Thumb className="bui-scrollbar__thumb" />
+        </ScrollArea.Scrollbar>
+      )}
+
+      {showX && (
+        <ScrollArea.Scrollbar
+          orientation="horizontal"
+          keepMounted={keepMounted}
+          className="bui-scrollbar bui-scrollbar--x"
+        >
+          <ScrollArea.Thumb className="bui-scrollbar__thumb" />
+        </ScrollArea.Scrollbar>
+      )}
+
+      {showY && showX && <ScrollArea.Corner className="bui-scroll-corner" />}
+    </ScrollArea.Root>
   );
 }

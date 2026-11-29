@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Tooltip } from "@base-ui/react/tooltip";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, type DragControls, motion, Reorder, useDragControls } from "motion/react";
 import type { NotificationItem } from "../types";
+import { BaseScrollArea } from "./BaseControls";
 import { Icon } from "./Icons";
 
 /* ============================================================
@@ -147,39 +148,39 @@ export function ReportsSkeleton() {
   );
 }
 
+/**
+ * Fixed-track CSS Grid skeleton rows matching `.tx-ledger__row` 1:1 so column widths
+ * and row heights never jump or resize during initial or incremental loading.
+ */
 export function TransactionRowsSkeleton({ rows = 3 }: { rows?: number }) {
   return (
     <>
       {Array.from({ length: rows }).map((_, i) => (
-        <tr key={`sk-${i}`}>
-          <td>
-            <SkeletonShimmer width={82} height={15} radius={6} />
-          </td>
-          <td>
-            <SkeletonShimmer width={120} height={15} radius={6} />
-          </td>
-          <td>
-            <SkeletonShimmer width={96} height={22} radius={999} />
-          </td>
-          <td>
-            <SkeletonShimmer width="78%" height={15} radius={6} />
-          </td>
-          <td className="right">
-            <SkeletonShimmer width={76} height={16} radius={6} style={{ marginLeft: "auto" }} />
-          </td>
-          <td />
-        </tr>
+        <div className="tx-ledger__row" key={`sk-${i}`} aria-hidden="true">
+          <span />
+          <SkeletonShimmer width={84} height={15} radius={6} />
+          <SkeletonShimmer width="76%" height={15} radius={6} />
+          <SkeletonShimmer width={98} height={24} radius={999} />
+          <SkeletonShimmer width="82%" height={15} radius={6} />
+          <div className="right">
+            <SkeletonShimmer width={82} height={16} radius={6} style={{ marginLeft: "auto" }} />
+          </div>
+          <span />
+        </div>
       ))}
     </>
   );
 }
 
 /* ============================================================
-   3. Morphing Edit Button -> Inline Panel (react-create-button)
+   3. Quick Edit Button -> Smooth Spring Dialog (react-create-button)
+      Uses crisp spring scale/opacity without cross-portal `layoutId`
+      projection across `.scroll` or `Reorder.Item`, preventing any
+      flying-box offset or border/input resizing distortion.
    ============================================================ */
 
 export function MorphEditButton({
-  morphId,
+  morphId: _morphId,
   title,
   tooltip = "Quick edit",
   buttonLabel,
@@ -194,7 +195,6 @@ export function MorphEditButton({
   children: (close: () => void) => React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const layoutId = `morph-edit-${morphId}`;
   const close = useCallback(() => setOpen(false), []);
 
   useEffect(() => {
@@ -209,8 +209,8 @@ export function MorphEditButton({
   const triggerBtn = (
     <motion.button
       type="button"
-      layoutId={layoutId}
-      className={buttonLabel ? "btn btn--ghost btn--sm" : "mini-btn"}
+      whileTap={{ scale: 0.93 }}
+      className={["mp-morph-trigger", buttonLabel ? "btn btn--ghost btn--sm" : "mini-btn"].join(" ")}
       style={{ borderRadius: buttonLabel ? 10 : 8 }}
       onClick={(e) => {
         e.stopPropagation();
@@ -218,8 +218,10 @@ export function MorphEditButton({
       }}
       aria-label={tooltip}
     >
-      <Icon name="edit" />
-      {buttonLabel && <span>{buttonLabel}</span>}
+      <span className="mp-morph-trigger__inner">
+        <Icon name="edit" />
+        {buttonLabel && <span>{buttonLabel}</span>}
+      </span>
     </motion.button>
   );
 
@@ -236,41 +238,38 @@ export function MorphEditButton({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.16 }}
+                transition={{ duration: 0.16, ease: "easeOut" }}
                 onMouseDown={(e) => {
                   e.stopPropagation();
                   close();
                 }}
               >
                 <motion.div
-                  layoutId={layoutId}
                   className="mp-morph-panel"
-                  style={{ maxWidth: width, borderRadius: 22 }}
-                  transition={{ type: "spring", stiffness: 430, damping: 34 }}
+                  style={{ maxWidth: width }}
+                  initial={{ opacity: 0, scale: 0.95, y: 10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 6 }}
+                  transition={{ type: "spring", stiffness: 500, damping: 35 }}
                   onMouseDown={(e) => e.stopPropagation()}
                   onClick={(e) => e.stopPropagation()}
                   role="dialog"
                   aria-label={title}
                 >
-                  <div className="mp-morph-panel__head">
-                    <h3 style={{ fontSize: 16.5 }}>{title}</h3>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      onClick={close}
-                      aria-label="Close editor"
-                    >
-                      <Icon name="close" />
-                    </button>
+                  <div className="mp-morph-panel__content">
+                    <div className="mp-morph-panel__head">
+                      <h3 style={{ fontSize: 16.5 }}>{title}</h3>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={close}
+                        aria-label="Close editor"
+                      >
+                        <Icon name="close" />
+                      </button>
+                    </div>
+                    <div>{children(close)}</div>
                   </div>
-                  <motion.div
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.15, delay: 0.04 }}
-                  >
-                    {children(close)}
-                  </motion.div>
                 </motion.div>
               </motion.div>
             )}
@@ -349,6 +348,7 @@ export function ExpandableCardSheet({
                   </div>
                 )}
                 <motion.h3
+                  layout="position"
                   layoutId={`${cardLayoutId}-title`}
                   style={{ fontSize: 20, fontWeight: 700 }}
                 >
@@ -356,6 +356,7 @@ export function ExpandableCardSheet({
                 </motion.h3>
                 {headlineValue && (
                   <motion.div
+                    layout="position"
                     layoutId={`${cardLayoutId}-val`}
                     className="num"
                     style={{ fontSize: 32, fontWeight: 700, marginTop: 6, color: "var(--ink)" }}
@@ -369,13 +370,16 @@ export function ExpandableCardSheet({
               </button>
             </div>
             <motion.div
-              className="mp-appstore-sheet__body"
+              className="bui-scroll-flex"
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.18, delay: 0.05 }}
+              transition={{ duration: 0.18, delay: 0.04 }}
+              style={{ display: "flex", flexDirection: "column", minHeight: 0, flex: 1 }}
             >
-              {children}
+              <BaseScrollArea className="bui-scroll-flex" contentClassName="mp-appstore-sheet__body">
+                {children}
+              </BaseScrollArea>
             </motion.div>
           </motion.div>
         </motion.div>
@@ -564,8 +568,49 @@ export function AnimatedNotificationsList({
 }
 
 /* ============================================================
-   6. 2D Layout Card Reordering Hook & Handle (js-reorder-items)
+   6. Whole-Card & Whole-Row Pointer Reordering (js-reorder-items)
+      - 6-dot solid grip for Cards & Transaction rows
+      - 2-dot solid grip for Category cards
+      - Appears on hover; moves the entire card / row via Motion Reorder
    ============================================================ */
+
+export function DragDotsGlyph({ dots = 6 }: { dots?: 6 | 2 }) {
+  if (dots === 2) {
+    return (
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 16 16"
+        fill="currentColor"
+        data-dots="2"
+        aria-hidden="true"
+      >
+        <circle cx="8" cy="5.2" r="1.75" />
+        <circle cx="8" cy="10.8" r="1.75" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="currentColor"
+      data-dots="6"
+      aria-hidden="true"
+    >
+      <circle cx="5.4" cy="3.6" r="1.55" />
+      <circle cx="10.6" cy="3.6" r="1.55" />
+      <circle cx="5.4" cy="8" r="1.55" />
+      <circle cx="10.6" cy="8" r="1.55" />
+      <circle cx="5.4" cy="12.4" r="1.55" />
+      <circle cx="10.6" cy="12.4" r="1.55" />
+    </svg>
+  );
+}
+
+const ReorderHandleContext = createContext<DragControls | null>(null);
 
 export function usePersistedCardOrder<T extends { id: string }>(
   storageKey: string,
@@ -579,36 +624,44 @@ export function usePersistedCardOrder<T extends { id: string }>(
       return [];
     }
   });
-  const [draggingId, setDraggingId] = useState<string | null>(null);
 
-  const orderedItems = React.useMemo(() => {
+  const orderedItems = useMemo(() => {
     if (!orderIds.length) return items;
     const pos = new Map(orderIds.map((id, idx) => [id, idx]));
     return [...items].sort((a, b) => {
-      const ia = pos.has(a.id) ? pos.get(a.id)! : 9999;
-      const ib = pos.has(b.id) ? pos.get(b.id)! : 9999;
+      const ia = pos.has(a.id) ? pos.get(a.id)! : Number.MAX_SAFE_INTEGER;
+      const ib = pos.has(b.id) ? pos.get(b.id)! : Number.MAX_SAFE_INTEGER;
       return ia - ib;
     });
   }, [items, orderIds]);
 
-  const swapIds = useCallback(
-    (sourceId: string, targetId: string) => {
-      if (sourceId === targetId) return;
-      const current = orderedItems.map((item) => item.id);
-      const fromIdx = current.indexOf(sourceId);
-      const toIdx = current.indexOf(targetId);
-      if (fromIdx === -1 || toIdx === -1) return;
-      const next = [...current];
-      const [moved] = next.splice(fromIdx, 1);
-      next.splice(toIdx, 0, moved);
-      setOrderIds(next);
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(next));
-      } catch {
-        // ignore storage quota errors
-      }
+  const orderedIds = useMemo(() => orderedItems.map((i) => i.id), [orderedItems]);
+
+  const setReorderedIds = useCallback(
+    (nextVisibleIds: string[]) => {
+      setOrderIds((prev) => {
+        const base = prev.length ? [...prev] : items.map((i) => i.id);
+        const known = new Set(base);
+        for (const item of items) {
+          if (!known.has(item.id)) {
+            base.push(item.id);
+            known.add(item.id);
+          }
+        }
+        const visibleSet = new Set(nextVisibleIds);
+        let cursor = 0;
+        const merged = base.map((id) =>
+          visibleSet.has(id) ? nextVisibleIds[cursor++] : id
+        );
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(merged));
+        } catch {
+          // ignore storage quota errors
+        }
+        return merged;
+      });
     },
-    [orderedItems, storageKey]
+    [items, storageKey]
   );
 
   const shuffleOrder = useCallback(() => {
@@ -622,13 +675,8 @@ export function usePersistedCardOrder<T extends { id: string }>(
     if (next.every((id, i) => id === current[i])) {
       next.push(next.shift()!);
     }
-    setOrderIds(next);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
-  }, [orderedItems, storageKey]);
+    setReorderedIds(next);
+  }, [orderedItems, setReorderedIds]);
 
   const resetOrder = useCallback(() => {
     setOrderIds([]);
@@ -641,42 +689,139 @@ export function usePersistedCardOrder<T extends { id: string }>(
 
   return {
     orderedItems,
-    draggingId,
-    setDraggingId,
-    swapIds,
+    orderedIds,
+    setReorderedIds,
     shuffleOrder,
     resetOrder,
     hasCustomOrder: orderIds.length > 0,
   };
 }
 
-export function CardDragHandle({
-  id,
-  onStartDrag,
-  onEndDrag,
+export function ReorderGridGroup({
+  values,
+  onReorder,
+  className,
+  style,
+  children,
 }: {
-  id: string;
-  onStartDrag: (id: string) => void;
-  onEndDrag: () => void;
+  values: string[];
+  onReorder: (nextIds: string[]) => void;
+  className?: string;
+  style?: React.CSSProperties;
+  children: React.ReactNode;
 }) {
   return (
-    <MotionTooltip content="Drag to reorder card">
-      <span
-        className="mp-drag-handle"
-        draggable
-        onClick={(e) => e.stopPropagation()}
-        onDragStart={(e) => {
-          e.dataTransfer.effectAllowed = "move";
-          e.dataTransfer.setData("text/plain", id);
-          onStartDrag(id);
-        }}
-        onDragEnd={onEndDrag}
-        role="button"
-        tabIndex={0}
-        aria-label="Drag to reorder card"
-      >
-        <Icon name="grip" />
-      </span>
-    </MotionTooltip>
+    <Reorder.Group
+      as="div"
+      axis={"xy" as unknown as "y"}
+      values={values}
+      onReorder={onReorder}
+      className={["mp-reorder-group", className].filter(Boolean).join(" ")}
+      style={style}
+    >
+      {children}
+    </Reorder.Group>
   );
+}
+
+export function ReorderListGroup({
+  values,
+  onReorder,
+  className,
+  style,
+  children,
+}: {
+  values: string[];
+  onReorder: (nextIds: string[]) => void;
+  className?: string;
+  style?: React.CSSProperties;
+  children: React.ReactNode;
+}) {
+  return (
+    <Reorder.Group
+      as="div"
+      axis="y"
+      values={values}
+      onReorder={onReorder}
+      className={["mp-reorder-group", className].filter(Boolean).join(" ")}
+      style={style}
+    >
+      {children}
+    </Reorder.Group>
+  );
+}
+
+export function ReorderableSurface({
+  id,
+  variant = "card",
+  className,
+  style,
+  children,
+}: {
+  id: string;
+  variant?: "card" | "row";
+  className?: string;
+  style?: React.CSSProperties;
+  children: React.ReactNode;
+}) {
+  const dragControls = useDragControls();
+  const [dragging, setDragging] = useState(false);
+
+  return (
+    <ReorderHandleContext.Provider value={dragControls}>
+      <Reorder.Item
+        as="div"
+        value={id}
+        dragListener={false}
+        dragControls={dragControls}
+        layout="position"
+        transition={{ type: "spring", stiffness: 430, damping: 35 }}
+        whileDrag={{
+          scale: variant === "card" ? 1.014 : 1.004,
+          zIndex: 45,
+        }}
+        onDragStart={() => setDragging(true)}
+        onDragEnd={() => setDragging(false)}
+        data-dragging={dragging ? "true" : undefined}
+        className={[
+          "mp-reorder-item",
+          variant === "card" ? "mp-reorder-item--card" : "mp-reorder-item--row",
+          className,
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        style={style}
+      >
+        {children}
+      </Reorder.Item>
+    </ReorderHandleContext.Provider>
+  );
+}
+
+export function CardDragHandle({
+  dots = 6,
+  tooltip = "Drag to reorder",
+}: {
+  dots?: 6 | 2;
+  tooltip?: string;
+}) {
+  const dragControls = useContext(ReorderHandleContext);
+
+  const btn = (
+    <button
+      type="button"
+      className="mp-drag-handle"
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dragControls?.start(e);
+      }}
+      aria-label={tooltip}
+    >
+      <DragDotsGlyph dots={dots} />
+    </button>
+  );
+
+  return <MotionTooltip content={tooltip}>{btn}</MotionTooltip>;
 }

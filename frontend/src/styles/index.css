@@ -65,7 +65,13 @@
   --topbar-h: 68px;
   --navbar-h: 46px;
 
-  /* 1001Fonts Banking & Finance Typefaces */
+  /* Digital Finance Default Typefaces (Exo 2 + Rajdhani) */
+  --font-display: "Exo 2", system-ui, -apple-system, sans-serif;
+  --font: "Exo 2", system-ui, -apple-system, sans-serif;
+  --font-num: "Rajdhani", ui-monospace, sans-serif;
+}
+
+[data-font="modern"] {
   --font-display: "Montserrat", system-ui, -apple-system, sans-serif;
   --font: "Montserrat", system-ui, -apple-system, sans-serif;
   --font-num: "Rajdhani", ui-monospace, sans-serif;
@@ -187,7 +193,7 @@ button {
   overflow: hidden;
 }
 
-/* Seamless Light Alabaster Header Bar (Matches Reference Mockup) */
+/* Seamless Light Alabaster Header Bar (Zero Pattern) */
 .sf-global {
   height: var(--topbar-h);
   flex-shrink: 0;
@@ -374,11 +380,15 @@ button {
 /* Section Hero Card with Unboxed Top-Left Icon + Pexels Wallpaper Banner
    (Matches the "Budget" card in Your paragraph text.png) */
 .hero-card {
-  background: var(--surface);
+  background-color: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   padding: 16px 20px 20px;
   margin-bottom: 20px;
+}
+.hero-card--patterned {
+  background-repeat: repeat;
+  background-position: center top;
 }
 .hero-card__top {
   display: grid;
@@ -598,7 +608,7 @@ button {
   color: var(--ink-2);
 }
 
-/* Account Card Wallpaper Banner */
+/* Account Card Wallpaper Banner & Budget Card Header Pattern Strip */
 .acct-wallpaper {
   height: 82px;
   border-radius: var(--r-md);
@@ -611,6 +621,44 @@ button {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+}
+
+.budget-pattern-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.budget-pattern-head--active {
+  background-color: var(--surface-2);
+  background-repeat: repeat;
+  background-position: center;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 12px 13px;
+}
+.budget-pattern-head--active .mp-drag-handle {
+  width: 32px;
+  height: 32px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.wallpaper-tile__preview--pattern {
+  background-color: var(--surface);
+  background-repeat: repeat;
+}
+
+/* Per-Card 3D Icon Preview Chip */
+.card-appearance-chip {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  display: inline-grid;
+  place-items: center;
+  font-size: 17px;
 }
 
 /* Progress Bars */
@@ -953,7 +1001,7 @@ button {
   color: #ffffff;
 }
 
-/* Toast — Solid Obsidian + Blue Border, Zero Shadow */
+/* Toast — Crisp Light Surface in Light Mode, Obsidian in Dark Mode, Zero Shadow */
 .toast {
   position: fixed;
   bottom: 24px;
@@ -962,17 +1010,21 @@ button {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: var(--black-950);
-  color: #ffffff;
-  border: 1.5px solid var(--blue-600);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1.5px solid var(--border-ink);
   padding: 12px 18px;
   border-radius: var(--r-md);
   font-size: 13.5px;
   font-weight: 600;
+  box-shadow: none;
+}
+[data-theme="dark"] .toast {
+  border-color: var(--blue-600);
 }
 .toast .fi {
   font-size: 17px;
-  color: var(--blue-300);
+  color: var(--blue-600);
 }
 
 .muted {
@@ -1376,6 +1428,33 @@ button {
   font-size: 13px;
 }
 
+/* Base UI 3-Dot Row Actions Menu */
+.bui-row-dots-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-xs);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.bui-row-dots-btn:hover,
+.bui-row-dots-btn[data-popup-open] {
+  background: var(--surface-3);
+  border-color: var(--border);
+  color: var(--ink);
+}
+.bui-row-menu-popup {
+  min-width: 176px;
+}
+.bui-menu-item--danger[data-highlighted] {
+  background: var(--black-950);
+  color: #ffffff;
+}
+
 /* Base UI Popover Calendar DatePicker */
 .bui-date-trigger {
   height: 46px;
@@ -1633,12 +1712,18 @@ button {
   outline: none;
 }
 .bui-toast {
-  background: var(--black-950);
-  color: #ffffff;
-  border: 1.5px solid var(--blue-600);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1.5px solid var(--border-ink);
   border-radius: var(--r-md);
   padding: 13px 15px;
+  box-shadow: none;
   transition: opacity 0.18s ease, transform 0.18s ease;
+}
+[data-theme="dark"] .bui-toast {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--blue-600);
 }
 .bui-toast[data-starting-style],
 .bui-toast[data-ending-style] {
@@ -1653,11 +1738,14 @@ button {
 .bui-toast__icon {
   display: inline-flex;
   font-size: 18px;
-  color: var(--blue-300);
+  color: var(--blue-600);
   flex-shrink: 0;
 }
+[data-theme="dark"] .bui-toast__icon {
+  color: var(--blue-400);
+}
 .bui-toast__icon--alert {
-  color: #ffffff;
+  color: var(--ink);
 }
 .bui-toast__body {
   flex: 1;
@@ -1666,11 +1754,11 @@ button {
 .bui-toast__title {
   font-size: 13.5px;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--ink);
 }
 .bui-toast__desc {
   font-size: 12px;
-  color: #cbd5e1;
+  color: var(--ink-2);
   margin-top: 2px;
 }
 .bui-toast__close {
@@ -1679,15 +1767,15 @@ button {
   border-radius: var(--r-xs);
   border: none;
   background: transparent;
-  color: #94a3b8;
+  color: var(--ink-3);
   display: inline-grid;
   place-items: center;
   font-size: 15px;
   flex-shrink: 0;
 }
 .bui-toast__close:hover {
-  background: #141c2c;
-  color: #ffffff;
+  background: var(--surface-3);
+  color: var(--ink);
 }
 
 
@@ -1754,7 +1842,27 @@ button {
   );
 }
 
-/* 3. Morphing Edit Button -> Inline Panel (react-create-button) */
+/* 3. Morphing Edit Button -> Inline Panel (react-create-button, Distortion-Free Surface Layer) */
+.mp-morph-trigger {
+  position: relative;
+  overflow: hidden;
+}
+.mp-morph-trigger-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--surface);
+  z-index: 0;
+  pointer-events: none;
+}
+.mp-morph-trigger__inner {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
 .mp-morph-backdrop {
   position: fixed;
   inset: 0;
@@ -1765,6 +1873,7 @@ button {
   padding: 20px;
 }
 .mp-morph-panel {
+  position: relative;
   width: 100%;
   max-width: 480px;
   background: var(--surface);
@@ -1772,6 +1881,10 @@ button {
   border-radius: var(--r-xl);
   overflow: hidden;
   z-index: 86;
+}
+.mp-morph-panel__content {
+  position: relative;
+  z-index: 1;
 }
 .mp-morph-panel__head {
   display: flex;
@@ -1846,29 +1959,481 @@ button {
   background: var(--surface);
 }
 
-/* 6. Card Reorder Handle & Drag State (js-reorder-items) */
+/* 6. Whole-Card & Whole-Row Reorder Handle & Hover Reveal (js-reorder-items) */
+.mp-reorder-group {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mp-reorder-item {
+  position: relative;
+  list-style: none;
+}
+.mp-reorder-item--card {
+  height: 100%;
+}
+.mp-reorder-item[data-dragging="true"] {
+  z-index: 45 !important;
+  cursor: grabbing !important;
+}
+.mp-reorder-item[data-dragging="true"] > .card,
+.mp-reorder-item[data-dragging="true"] > .stat,
+.mp-reorder-item[data-dragging="true"] > .cat-card {
+  border-color: var(--border-ink);
+  cursor: grabbing;
+}
+
 .mp-drag-handle {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: var(--r-xs);
   border: 1px solid transparent;
-  background: var(--surface);
+  background: transparent;
   color: var(--ink-3);
   display: inline-grid;
   place-items: center;
-  font-size: 14px;
+  padding: 0;
   cursor: grab;
   touch-action: none;
+  user-select: none;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+.acct-wallpaper .mp-drag-handle {
+  width: 32px;
+  height: 32px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.mp-reorder-item:hover .mp-drag-handle,
+.mp-reorder-item[data-dragging="true"] .mp-drag-handle,
+.mp-drag-handle:focus-visible {
+  opacity: 1;
 }
 .mp-drag-handle:hover {
   color: var(--ink);
   background: var(--surface-3);
+  border-color: var(--border);
 }
-.mp-drag-handle:active {
+.mp-drag-handle:active,
+.mp-reorder-item[data-dragging="true"] .mp-drag-handle {
+  cursor: grabbing;
+  color: var(--ink);
+}
+@media (hover: none) {
+  .mp-drag-handle {
+    opacity: 0.85;
+  }
+}
+
+/* Category Card in Settings -> Categories */
+.cat-card {
+  padding: 12px 15px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  height: 100%;
+}
+
+/* Fixed-Track CSS Grid Ledger for Transactions (Zero Column Resize Jitter) */
+.tx-ledger {
+  min-width: 780px;
+  width: 100%;
+}
+.tx-ledger__head,
+.tx-ledger__row {
+  display: grid;
+  grid-template-columns: 32px 114px minmax(125px, 1.05fr) minmax(135px, 1.08fr) minmax(210px, 1.95fr) 134px 48px;
+  align-items: center;
+  column-gap: 14px;
+  padding: 0 14px 0 10px;
+}
+.tx-ledger__head {
+  min-height: 44px;
+  font-size: 11px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  font-weight: 700;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  white-space: nowrap;
+}
+.tx-ledger__body {
+  display: flex;
+  flex-direction: column;
+}
+.tx-ledger__row {
+  min-height: 54px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+}
+.tx-ledger__row:hover {
+  background: var(--surface-2);
+}
+.tx-ledger__body > .mp-reorder-item:last-child .tx-ledger__row {
+  border-bottom: none;
+}
+.mp-reorder-item[data-dragging="true"] .tx-ledger__row,
+.tx-ledger__row[data-dragging="true"] {
+  background: var(--surface);
+  border-top: 1px solid var(--border-ink);
+  border-bottom: 1px solid var(--border-ink);
   cursor: grabbing;
 }
-.mp-card-dragging {
-  opacity: 0.65;
+.tx-ledger__ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ============================================================
+   Base UI Scroll Area (@base-ui/react/scroll-area)
+   Slim Floating Pill Thumb · Click-to-Jump Rail · Edge Fade Mask
+   Zero Shadows · Zero Color Tints · Blue & Black Shade Palette
+   ============================================================ */
+
+.bui-scroll-root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.bui-scroll-flex {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.bui-scroll-viewport {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  outline: none;
+  overscroll-behavior: contain;
+}
+.bui-scroll-viewport--fade-y {
+  --scroll-area-overflow-y-start: 0px;
+  --scroll-area-overflow-y-end: 0px;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    #000 min(18px, var(--scroll-area-overflow-y-start, 0px)),
+    #000 calc(100% - min(18px, var(--scroll-area-overflow-y-end, 0px))),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    #000 min(18px, var(--scroll-area-overflow-y-start, 0px)),
+    #000 calc(100% - min(18px, var(--scroll-area-overflow-y-end, 0px))),
+    transparent 100%
+  );
+}
+.bui-scroll-content {
+  min-width: 100%;
+}
+
+.bui-scrollbar {
+  display: flex;
+  z-index: 25;
+  padding: 2px;
+  border-radius: var(--r-pill);
+  opacity: 0;
+  transition: opacity 0.2s ease, background-color 0.15s ease;
+  cursor: pointer;
+}
+.bui-scrollbar[data-hovering],
+.bui-scrollbar[data-scrolling] {
+  opacity: 1;
+  transition-duration: 0.1s;
+}
+.bui-scrollbar--y {
+  width: 11px;
+  margin-block: 3px;
+  margin-inline-end: 2px;
+}
+.bui-scrollbar--x {
+  height: 11px;
+  margin-inline: 3px;
+  margin-block-end: 2px;
+}
+
+.bui-scrollbar__thumb {
+  flex: 1;
+  border-radius: var(--r-pill);
+  background: #64748b;
+  transition: background-color 0.14s ease;
+}
+[data-theme="dark"] .bui-scrollbar__thumb {
+  background: #475569;
+}
+.bui-scrollbar:hover .bui-scrollbar__thumb {
+  background: #1e293b;
+}
+[data-theme="dark"] .bui-scrollbar:hover .bui-scrollbar__thumb {
+  background: #94a3b8;
+}
+.bui-scrollbar[data-scrolling] .bui-scrollbar__thumb,
+.bui-scrollbar__thumb:active {
+  background: var(--blue-600);
+}
+.bui-scroll-corner {
+  background: transparent;
+}
+
+/* Slim fallback scrollbar for BaseSelect & quick-edit popups */
+.bui-select-popup,
+.mp-morph-panel__body {
+  scrollbar-width: thin;
+  scrollbar-color: #64748b transparent;
+}
+
+/* ============================================================
+   Bespoke FinanceTrace Clerk Auth Portal & UserButton Styling
+   Blue (#0352FF) & Black (#0B0F17) · Zero Shadows · Zero Tints
+   ============================================================ */
+
+.auth-card--portal {
+  max-width: 540px;
+  padding: 34px 42px 32px;
+}
+@media (max-width: 640px) {
+  .auth-card--portal {
+    padding: 26px 20px 24px;
+  }
+}
+
+.ft-portal-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+.ft-portal-logo {
+  width: 56px;
+  height: 56px;
+  border-radius: 13px;
+  display: block;
+}
+.ft-portal-heading {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  margin: 0;
+}
+.ft-portal-subtitle {
+  font-size: 13.5px;
+  color: var(--ink-2);
+  margin: 4px 0 0;
+  max-width: 390px;
+  line-height: 1.45;
+}
+
+.ft-clerk-embed-wrap {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+/* Strip Clerk's outer shadow/box wrapper so it integrates natively into .auth-card */
+.ft-cl-root,
+.ft-cl-cardbox {
+  width: 100% !important;
+  max-width: 100% !important;
+  box-shadow: none !important;
+  border: none !important;
+  background: transparent !important;
+}
+.ft-cl-card {
+  width: 100% !important;
+  max-width: 100% !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  box-shadow: none !important;
+  border: none !important;
+  background: transparent !important;
+  gap: 16px !important;
+}
+.ft-cl-hidden {
+  display: none !important;
+}
+
+/* Keep Clerk step headers clean for OTP / multi-factor steps while hiding redundant main header */
+.ft-cl-header {
+  text-align: center !important;
+  gap: 4px !important;
+}
+.ft-cl-header-title {
+  font-family: var(--font-display) !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  color: var(--ink) !important;
+}
+.ft-cl-header-sub {
+  font-size: 13px !important;
+  color: var(--ink-2) !important;
+}
+
+/* Google & Microsoft Social Buttons — Crisp 1.5px Ink Outline, Zero Shadow */
+.ft-cl-social-root {
+  gap: 10px !important;
+}
+.ft-cl-social-btn {
+  height: 46px !important;
+  border-radius: var(--r-sm) !important;
+  border: 1.5px solid var(--border-ink) !important;
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  box-shadow: none !important;
+  transition: border-color 0.15s ease, background-color 0.15s ease !important;
+}
+.ft-cl-social-btn:hover {
+  border-color: var(--blue-600) !important;
+  background: var(--surface-2) !important;
+}
+.ft-cl-social-btn-text {
+  font-family: var(--font-sans) !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  color: var(--ink) !important;
+}
+
+.ft-cl-divider-line {
+  background: var(--border) !important;
+}
+.ft-cl-divider-text {
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.07em !important;
+  color: var(--ink-3) !important;
+}
+
+/* Clerk Inputs & OTP Boxes Matching BaseInput */
+.ft-cl-label {
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  color: var(--ink) !important;
+}
+.ft-cl-input {
+  height: 46px !important;
+  padding: 0 14px !important;
+  border-radius: var(--r-sm) !important;
+  border: 1.5px solid var(--border-ink) !important;
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  font-size: 14.5px !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+.ft-cl-input:focus,
+.ft-cl-input:focus-within {
+  border-color: var(--blue-600) !important;
+  box-shadow: none !important;
+}
+.ft-cl-otp-input {
+  height: 48px !important;
+  border-radius: var(--r-sm) !important;
+  border: 1.5px solid var(--border-ink) !important;
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  font-family: var(--font-num) !important;
+  font-size: 20px !important;
+  font-weight: 700 !important;
+  box-shadow: none !important;
+}
+.ft-cl-otp-input:focus {
+  border-color: var(--blue-600) !important;
+  box-shadow: none !important;
+}
+.ft-cl-eye-btn {
+  color: var(--ink-2) !important;
+  box-shadow: none !important;
+}
+.ft-cl-eye-btn:hover {
+  color: var(--blue-600) !important;
+}
+
+/* Primary Submit Button Matching .btn--primary */
+.ft-cl-primary-btn {
+  height: 46px !important;
+  border-radius: var(--r-sm) !important;
+  background: var(--blue-600) !important;
+  border: 1.5px solid var(--blue-600) !important;
+  color: #ffffff !important;
+  font-family: var(--font-sans) !important;
+  font-size: 14.5px !important;
+  font-weight: 700 !important;
+  box-shadow: none !important;
+  text-transform: none !important;
+}
+.ft-cl-primary-btn:hover {
+  background: var(--blue-700) !important;
+  border-color: var(--blue-700) !important;
+}
+
+.ft-cl-link-btn {
+  color: var(--blue-600) !important;
+  font-weight: 700 !important;
+}
+.ft-cl-identity-pill {
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-sm) !important;
+  background: var(--surface-2) !important;
+  box-shadow: none !important;
+}
+.ft-cl-alert {
+  background: var(--black-950) !important;
+  color: #ffffff !important;
+  border: 1.5px solid var(--blue-600) !important;
+  border-radius: var(--r-sm) !important;
+  box-shadow: none !important;
+}
+.ft-cl-footer {
+  background: transparent !important;
+  border-top: none !important;
+  padding-top: 2px !important;
+}
+
+.ft-portal-demo-divider {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+/* Clerk UserButton in HeaderBar */
+.ft-clerk-userbtn-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+.ft-cl-avatar-box {
+  width: 40px !important;
+  height: 40px !important;
+  border-radius: 50% !important;
+  border: 1.5px solid var(--border-ink) !important;
+  box-shadow: none !important;
+}
+.ft-cl-user-popover {
+  border: 1.5px solid var(--border-ink) !important;
+  border-radius: var(--r-lg) !important;
+  background: var(--surface) !important;
+  box-shadow: none !important;
+}
+.ft-cl-user-action:hover {
+  background: var(--surface-2) !important;
+  color: var(--blue-600) !important;
+}
+.ft-cl-user-footer {
+  background: var(--surface-2) !important;
+  border-top: 1px solid var(--line) !important;
 }
 
 /* 7. Infinite Loading Sentinel Footer (react-infinite-loading) */
@@ -1879,4 +2444,44 @@ button {
   font-weight: 600;
   color: var(--ink-3);
   border-top: 1px solid var(--line);
+}
+
+
+/* ============================================================
+   Bank Institution & Merchant Expense Brand Badges
+   Crisp #FFFFFF Logo Well · 1px Architectural Border · Zero Shadows
+   ============================================================ */
+.brand-badge {
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: none;
+}
+.brand-badge img {
+  width: 72%;
+  height: 72%;
+  object-fit: contain;
+  display: block;
+  border-radius: 4px;
+}
+.brand-badge--monogram {
+  background: var(--black-950);
+  border-color: var(--border-ink);
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.brand-badge--icon {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.brand-badge--blue {
+  background: var(--blue-600);
+  border-color: var(--blue-600);
+  color: #ffffff;
 }

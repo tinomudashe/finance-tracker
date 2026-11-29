@@ -1,19 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { motion, useInView } from "motion/react";
+import { useInView } from "motion/react";
 import { api } from "../api/client";
 import {
   BaseDatePicker,
   BaseFileDropzone,
   BaseInput,
+  BaseScrollArea,
   BaseSelect,
   CurrencyInput,
+  RowActionsMenu,
   SegmentedTabs,
 } from "../components/BaseControls";
+import { BankLogo, MerchantLogo } from "../components/BrandLogos";
 import { Icon } from "../components/Icons";
 import {
-  MorphEditButton,
-  MotionTooltip,
+  CardDragHandle,
+  ReorderableSurface,
+  ReorderListGroup,
   TransactionRowsSkeleton,
+  usePersistedCardOrder,
 } from "../components/MotionPatterns";
 import { Badge, Drawer, Modal } from "../components/Shell";
 import { PageHeroCard } from "../components/Wallpapers";
@@ -61,6 +66,7 @@ export function TransactionsView({
   const [acct, setAcct] = useState("all");
   const [cat, setCat] = useState("all");
   const [detail, setDetail] = useState<Transaction | null>(null);
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [confirmDel, setConfirmDel] = useState<Transaction | null>(null);
   const [csvOpen, setCsvOpen] = useState(false);
 
@@ -151,6 +157,14 @@ export function TransactionsView({
     }
   }, [sentinelInView, hasMore, loadingInitial, loadingMore, page, fetchBatch]);
 
+  const {
+    orderedItems: orderedRows,
+    orderedIds,
+    setReorderedIds,
+  } = usePersistedCardOrder("ft_order_transactions", rows);
+
+  const showColdSkeleton = loadingInitial && rows.length === 0;
+
   return (
     <div className="page">
       <PageHeroCard
@@ -238,109 +252,123 @@ export function TransactionsView({
       </div>
 
       <div className="card" style={{ overflow: "hidden" }}>
-        <div style={{ overflowX: "auto" }}>
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Account</th>
-                <th>Category</th>
-                <th>Description</th>
-                <th className="right">Amount</th>
-                <th style={{ width: 125 }} />
-              </tr>
-            </thead>
-            <tbody>
-              {loadingInitial ? (
-                <TransactionRowsSkeleton rows={6} />
-              ) : (
-                rows.map((t, idx) => {
+        <BaseScrollArea orientation="horizontal" fadeEdges={false}>
+          <div className="tx-ledger" role="table" aria-label="Transactions ledger">
+            <div className="tx-ledger__head" role="row">
+              <span aria-hidden="true" />
+              <span role="columnheader">Date</span>
+              <span role="columnheader">Account</span>
+              <span role="columnheader">Category</span>
+              <span role="columnheader">Description</span>
+              <span className="right" role="columnheader">
+                Amount
+              </span>
+              <span className="right" role="columnheader" aria-label="Actions" />
+            </div>
+
+            {showColdSkeleton ? (
+              <div className="tx-ledger__body">
+                <TransactionRowsSkeleton rows={8} />
+              </div>
+            ) : (
+              <ReorderListGroup
+                values={orderedIds}
+                onReorder={setReorderedIds}
+                className="tx-ledger__body"
+              >
+                {orderedRows.map((t) => {
                   const pos = toNum(t.signed_amount) >= 0;
                   return (
-                    <motion.tr
-                      key={t.id}
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{
-                        duration: 0.16,
-                        delay: Math.min(0.18, (idx % PAGE_SIZE) * 0.018),
-                      }}
-                      onClick={() => setDetail(t)}
-                    >
-                      <td className="cell-muted num" style={{ whiteSpace: "nowrap" }}>
-                        {fmtDate(t.transaction_date)}
-                      </td>
-                      <td className="cell-muted">{t.account_name}</td>
-                      <td>
-                        <Badge label={t.category_name} color={t.category_color} />
-                      </td>
-                      <td className="cell-strong">{t.description}</td>
-                      <td className={"right num " + (pos ? "amt-pos" : "amt-neg")}>
-                        {fmtMoney(t.signed_amount, { sign: true, currency })}
-                      </td>
-                      <td className="right">
-                        <span className="row-act" onClick={(e) => e.stopPropagation()}>
-                          <MorphEditButton
-                            morphId={`tx-${t.id}`}
-                            title="Edit transaction"
-                            tooltip="Edit transaction"
-                            width={520}
-                          >
-                            {(close) => (
-                              <TransactionEditorBody
-                                accounts={accounts}
-                                categories={categories}
-                                currency={currency}
-                                initial={t}
-                                onCancel={close}
-                                onSaved={(msg) => {
-                                  close();
-                                  onChanged(msg);
-                                }}
-                              />
-                            )}
-                          </MorphEditButton>
-
-                          <MotionTooltip content="Duplicate transaction">
-                            <button
-                              type="button"
-                              className="mini-btn"
-                              onClick={() => onDuplicate(t)}
-                              aria-label="Duplicate transaction"
-                            >
-                              <Icon name="copy" />
-                            </button>
-                          </MotionTooltip>
-
-                          <MotionTooltip content="Delete transaction">
-                            <button
-                              type="button"
-                              className="mini-btn danger"
-                              onClick={() => setConfirmDel(t)}
-                              aria-label="Delete transaction"
-                            >
-                              <Icon name="trash" />
-                            </button>
-                          </MotionTooltip>
+                    <ReorderableSurface key={t.id} id={t.id} variant="row">
+                      <div
+                        className="tx-ledger__row"
+                        role="row"
+                        onClick={() => setDetail(t)}
+                      >
+                        <span>
+                          <CardDragHandle dots={6} tooltip="Drag to reorder transaction" />
                         </span>
-                      </td>
-                    </motion.tr>
+                        <span className="cell-muted num" style={{ whiteSpace: "nowrap" }}>
+                          {fmtDate(t.transaction_date)}
+                        </span>
+                        <span
+                          className="cell-muted tx-ledger__ellipsis"
+                          style={{ display: "inline-flex", alignItems: "center", gap: 8 }}
+                        >
+                          <BankLogo
+                            institutionName={t.account_institution_name}
+                            accountName={t.account_name}
+                            logoUrl={t.account_logo_url}
+                            size={24}
+                          />
+                          <span className="tx-ledger__ellipsis">{t.account_name}</span>
+                        </span>
+                        <span className="tx-ledger__ellipsis">
+                          <Badge label={t.category_name} color={t.category_color} />
+                        </span>
+                        <span
+                          className="cell-strong tx-ledger__ellipsis"
+                          style={{ display: "inline-flex", alignItems: "center", gap: 10 }}
+                        >
+                          <MerchantLogo
+                            description={t.description}
+                            merchantName={t.merchant_name}
+                            logoUrl={t.merchant_logo_url}
+                            categoryIcon={t.category_icon}
+                            txType={t.type}
+                            size={28}
+                          />
+                          <span className="tx-ledger__ellipsis">{t.description}</span>
+                        </span>
+                        <span className={"right num " + (pos ? "amt-pos" : "amt-neg")}>
+                          {fmtMoney(t.signed_amount, { sign: true, currency })}
+                        </span>
+                        <span className="right">
+                          <RowActionsMenu
+                            ariaLabel={`Actions for ${t.description}`}
+                            items={[
+                              {
+                                id: "edit",
+                                label: "Edit transaction",
+                                icon: "edit",
+                                onSelect: () => setEditingTx(t),
+                              },
+                              {
+                                id: "duplicate",
+                                label: "Duplicate",
+                                icon: "copy",
+                                onSelect: () => onDuplicate(t),
+                              },
+                              {
+                                id: "delete",
+                                label: "Delete",
+                                icon: "trash",
+                                danger: true,
+                                onSelect: () => setConfirmDel(t),
+                              },
+                            ]}
+                          />
+                        </span>
+                      </div>
+                    </ReorderableSurface>
                   );
-                })
-              )}
+                })}
+              </ReorderListGroup>
+            )}
 
-              {loadingMore && <TransactionRowsSkeleton rows={3} />}
+            {loadingMore && (
+              <div className="tx-ledger__body">
+                <TransactionRowsSkeleton rows={3} />
+              </div>
+            )}
 
-              {!loadingInitial && rows.length === 0 && (
-                <tr>
-                  <td colSpan={6} style={{ textAlign: "center", padding: 42, color: "var(--ink-3)" }}>
-                    No transactions match your filters.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+            {!loadingInitial && orderedRows.length === 0 && (
+              <div style={{ textAlign: "center", padding: 42, color: "var(--ink-3)" }}>
+                No transactions match your filters.
+              </div>
+            )}
+          </div>
+        </BaseScrollArea>
 
         <div ref={sentinelRef} className="mp-infinite-sentinel">
           {loadingMore
@@ -359,28 +387,17 @@ export function TransactionsView({
           onClose={() => setDetail(null)}
           footer={
             <>
-              <MorphEditButton
-                morphId={`tx-drawer-${detail.id}`}
-                title="Edit transaction"
-                tooltip="Edit transaction"
-                buttonLabel="Edit"
-                width={520}
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={() => {
+                  const target = detail;
+                  setDetail(null);
+                  setEditingTx(target);
+                }}
               >
-                {(close) => (
-                  <TransactionEditorBody
-                    accounts={accounts}
-                    categories={categories}
-                    currency={currency}
-                    initial={detail}
-                    onCancel={close}
-                    onSaved={(msg) => {
-                      close();
-                      setDetail(null);
-                      onChanged(msg);
-                    }}
-                  />
-                )}
-              </MorphEditButton>
+                <Icon name="edit" /> Edit
+              </button>
               <button
                 className="btn btn--subtle"
                 style={{ flex: 1 }}
@@ -406,6 +423,16 @@ export function TransactionsView({
           }
         >
           <div style={{ textAlign: "center", padding: "8px 0 24px" }}>
+            <div style={{ marginBottom: 12 }}>
+              <MerchantLogo
+                description={detail.description}
+                merchantName={detail.merchant_name}
+                logoUrl={detail.merchant_logo_url}
+                categoryIcon={detail.category_icon}
+                txType={detail.type}
+                size={52}
+              />
+            </div>
             <span
               className={"badge " + (toNum(detail.signed_amount) >= 0 ? "badge--blue" : "badge--black")}
               style={{ marginBottom: 12 }}
@@ -434,7 +461,15 @@ export function TransactionsView({
             </div>
             <div className="kv">
               <span className="k">Account</span>
-              <span className="v">{detail.account_name}</span>
+              <span className="v" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                <BankLogo
+                  institutionName={detail.account_institution_name}
+                  accountName={detail.account_name}
+                  logoUrl={detail.account_logo_url}
+                  size={22}
+                />
+                {detail.account_name}
+              </span>
             </div>
             <div className="kv">
               <span className="k">Category</span>
@@ -444,6 +479,20 @@ export function TransactionsView({
             </div>
           </div>
         </Drawer>
+      )}
+
+      {editingTx && (
+        <TransactionFormModal
+          accounts={accounts}
+          categories={categories}
+          currency={currency}
+          initial={editingTx}
+          onClose={() => setEditingTx(null)}
+          onSaved={(msg) => {
+            setEditingTx(null);
+            onChanged(msg);
+          }}
+        />
       )}
 
       {confirmDel && (
@@ -497,6 +546,7 @@ function TransactionEditorBody({
   categories,
   currency = "USD",
   initial,
+  bare = false,
   onCancel,
   onSaved,
 }: {
@@ -504,6 +554,7 @@ function TransactionEditorBody({
   categories: Category[];
   currency?: string;
   initial?: Transaction | null;
+  bare?: boolean;
   onCancel: () => void;
   onSaved: (msg: string) => void;
 }) {
@@ -565,7 +616,7 @@ function TransactionEditorBody({
 
   return (
     <>
-      <div className="mp-morph-panel__body">
+      <div className={bare ? undefined : "mp-morph-panel__body"}>
         {err && <div className="error-banner">{err}</div>}
         <SegmentedTabs
           value={txType}
@@ -586,24 +637,14 @@ function TransactionEditorBody({
 
         <div className="field" style={{ marginBottom: 14 }}>
           <label>Description</label>
-          <div style={{ display: "flex", gap: 8 }}>
-            <BaseInput
-              placeholder="e.g. Weekly groceries — FreshMart"
-              value={desc}
-              onChange={(e) => setDesc(e.target.value)}
-              onBlur={handleAutoSuggest}
-            />
-            <MotionTooltip content="Auto-categorize using TF-IDF">
-              <button
-                type="button"
-                className="btn btn--subtle btn--sm"
-                style={{ height: 46 }}
-                onClick={handleAutoSuggest}
-              >
-                <Icon name="sparkles" /> Auto-tag
-              </button>
-            </MotionTooltip>
-          </div>
+          <BaseInput
+            placeholder="e.g. Weekly groceries — FreshMart"
+            value={desc}
+            onChange={(e) => setDesc(e.target.value)}
+            onBlur={() => {
+              if (!initial) handleAutoSuggest();
+            }}
+          />
         </div>
 
         <div className="grid2" style={{ marginBottom: 14 }}>
@@ -639,7 +680,21 @@ function TransactionEditorBody({
         </div>
       </div>
 
-      <div className="mp-morph-panel__foot">
+      <div
+        className={bare ? undefined : "mp-morph-panel__foot"}
+        style={
+          bare
+            ? {
+                display: "flex",
+                justifyContent: "flex-end",
+                gap: 10,
+                marginTop: 22,
+                paddingTop: 16,
+                borderTop: "1px solid var(--line)",
+              }
+            : undefined
+        }
+      >
         <button type="button" className="btn btn--ghost" onClick={onCancel}>
           Cancel
         </button>
@@ -667,17 +722,20 @@ export function TransactionFormModal({
   onSaved: (msg: string) => void;
 }) {
   return (
-    <Modal title={initial ? "Edit transaction" : "Add transaction"} onClose={onClose}>
-      <div style={{ margin: "-24px" }}>
-        <TransactionEditorBody
-          accounts={accounts}
-          categories={categories}
-          currency={currency}
-          initial={initial}
-          onCancel={onClose}
-          onSaved={onSaved}
-        />
-      </div>
+    <Modal
+      title={initial ? "Edit transaction" : "Add transaction"}
+      onClose={onClose}
+      width={520}
+    >
+      <TransactionEditorBody
+        accounts={accounts}
+        categories={categories}
+        currency={currency}
+        initial={initial}
+        bare
+        onCancel={onClose}
+        onSaved={onSaved}
+      />
     </Modal>
   );
 }
@@ -774,15 +832,13 @@ function CSVImportModal({
       {preview && (
         <div>
           <div className="muted" style={{ fontSize: 12.5, marginBottom: 8 }}>
-            Detected {preview.total_rows} rows · Auto-mapped:{" "}
-            {Object.entries(preview.detected_mapping)
-              .map(([k, v]) => `${k}→"${v}"`)
-              .join(", ")}
+            Ready to import {preview.total_rows}{" "}
+            {preview.total_rows === 1 ? "transaction" : "transactions"} from your statement
           </div>
-          <div
+          <BaseScrollArea
+            maxHeight={240}
+            orientation="both"
             style={{
-              maxHeight: 240,
-              overflowY: "auto",
               border: "1px solid var(--border)",
               borderRadius: "var(--r-md)",
             }}
@@ -792,7 +848,7 @@ function CSVImportModal({
                 <tr>
                   <th>Date</th>
                   <th>Description</th>
-                  <th>TF-IDF Category</th>
+                  <th>Suggested Category</th>
                   <th className="right">Amount</th>
                 </tr>
               </thead>
@@ -815,7 +871,7 @@ function CSVImportModal({
                 ))}
               </tbody>
             </table>
-          </div>
+          </BaseScrollArea>
         </div>
       )}
     </Modal>

@@ -1,16 +1,39 @@
-import { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
-import { AvatarPicker, UserAvatar } from "../components/Avatar";
+import { AvatarPicker, rasterizeDiceBearPngFile, UserAvatar } from "../components/Avatar";
 import { BaseInput, BaseSelect, SegmentedTabs } from "../components/BaseControls";
-import { BLUE_BLACK_SWATCHES, CATEGORY_ICON_OPTIONS, Icon } from "../components/Icons";
+import { useClerkBridge } from "../components/ClerkPortal";
+import {
+  BLUE_BLACK_SWATCHES,
+  CATEGORY_ICON_OPTIONS,
+  Icon,
+  parseIconToken,
+} from "../components/Icons";
 import {
   AnimatedNotificationsList,
+  CardDragHandle,
   MorphEditButton,
   MotionTooltip,
+  ReorderableSurface,
+  ReorderGridGroup,
+  usePersistedCardOrder,
 } from "../components/MotionPatterns";
 import { Drawer, Modal } from "../components/Shell";
-import { PageHeroCard, resolveWallpaperCss, WallpaperPicker } from "../components/Wallpapers";
-import type { Category, CategoryType, FontPreset, NotificationItem, Preferences, User } from "../types";
+import {
+  HeaderPatternPicker,
+  PageHeroCard,
+  resolveWallpaperCss,
+  WallpaperPicker,
+} from "../components/Wallpapers";
+import type {
+  Category,
+  CategoryType,
+  FontPreset,
+  IconStyle,
+  NotificationItem,
+  Preferences,
+  User,
+} from "../types";
 
 export function SettingsView({
   user,
@@ -23,10 +46,17 @@ export function SettingsView({
   user: User;
   categories: Category[];
   notifications: NotificationItem[];
-  onUserUpdated: (u: User, msg: string) => void;
+  onUserUpdated: (u: User, msg?: string) => void;
   onCategoriesChanged: (msg: string) => void;
   onError: (msg: string) => void;
 }) {
+  const {
+    isSignedIn: clerkSignedIn,
+    clerkImageUrl,
+    clerkHasCustomImage,
+    setClerkProfileImage,
+  } = useClerkBridge();
+
   const [tab, setTab] = useState<"profile" | "categories" | "preferences" | "notifications">(
     "profile"
   );
@@ -39,12 +69,17 @@ export function SettingsView({
     user.preferences?.avatar_seed || user.full_name || user.email
   );
   const [avatarBg, setAvatarBg] = useState(user.preferences?.avatar_bg || "0352ff");
+  const [customAvatarUrl, setCustomAvatarUrl] = useState(
+    user.preferences?.custom_avatar_url || ""
+  );
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [theme, setTheme] = useState<Preferences["theme"]>(user.preferences?.theme || "light");
   const [lang, setLang] = useState<Preferences["language"]>(user.preferences?.language || "en");
   const [cur, setCur] = useState<Preferences["currency"]>(user.preferences?.currency || "USD");
   const [fontPreset, setFontPreset] = useState<FontPreset>(
-    user.preferences?.font_preset || "modern"
+    user.preferences?.font_preset || "fintech"
   );
   const [cardWallpaper, setCardWallpaper] = useState(
     user.preferences?.card_wallpaper || "contour-blue"
@@ -52,8 +87,50 @@ export function SettingsView({
   const [customWallpaperUrl, setCustomWallpaperUrl] = useState(
     user.preferences?.custom_wallpaper_url || ""
   );
+  const [headerPattern, setHeaderPattern] = useState(
+    user.preferences?.header_pattern || "topography"
+  );
+  const [customHeaderPatternUrl, setCustomHeaderPatternUrl] = useState(
+    user.preferences?.custom_header_pattern_url || ""
+  );
 
   const [creatingCat, setCreatingCat] = useState(false);
+  const urlSaveTimerRef = useRef<number | null>(null);
+
+  // Keep Preferences controls synced if updated externally (e.g. top bar language menu)
+  useEffect(() => {
+    setTheme(user.preferences?.theme || "light");
+    setLang(user.preferences?.language || "en");
+    setCur(user.preferences?.currency || "USD");
+    setFontPreset(user.preferences?.font_preset || "fintech");
+    setCardWallpaper(user.preferences?.card_wallpaper || "contour-blue");
+    setCustomWallpaperUrl(user.preferences?.custom_wallpaper_url || "");
+    setHeaderPattern(user.preferences?.header_pattern || "topography");
+    setCustomHeaderPatternUrl(user.preferences?.custom_header_pattern_url || "");
+  }, [
+    user.preferences?.theme,
+    user.preferences?.language,
+    user.preferences?.currency,
+    user.preferences?.font_preset,
+    user.preferences?.card_wallpaper,
+    user.preferences?.custom_wallpaper_url,
+    user.preferences?.header_pattern,
+    user.preferences?.custom_header_pattern_url,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (urlSaveTimerRef.current !== null) {
+        window.clearTimeout(urlSaveTimerRef.current);
+      }
+    };
+  }, []);
+
+  const {
+    orderedItems: orderedCategories,
+    orderedIds: orderedCategoryIds,
+    setReorderedIds: setCategoryOrder,
+  } = usePersistedCardOrder("ft_order_categories", categories);
 
   const buildPreferences = (overrides?: Partial<Preferences>): Preferences => ({
     theme,
@@ -62,34 +139,156 @@ export function SettingsView({
     avatar_style: avatarStyle,
     avatar_seed: avatarSeed,
     avatar_bg: avatarBg,
+    custom_avatar_url: customAvatarUrl.trim() || null,
     font_preset: fontPreset,
     card_wallpaper: cardWallpaper,
     custom_wallpaper_url: customWallpaperUrl.trim() || null,
+    header_pattern: headerPattern,
+    custom_header_pattern_url: customHeaderPatternUrl.trim() || null,
     ...overrides,
   });
 
-  const saveProfile = async () => {
+  const handleClerkPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    if (!clerkSignedIn) {
+      onError("Please sign in to upload a custom profile photo.");
+      return;
+    }
+
+    setAvatarBusy(true);
     try {
+      const uploadedUrl = await setClerkProfileImage(file);
+      const nextUrl = uploadedUrl || clerkImageUrl || "";
+      setAvatarStyle("clerk-photo");
+      setCustomAvatarUrl(nextUrl);
+      const updated = await api.updateProfile({
+        preferences: buildPreferences({
+          avatar_style: "clerk-photo",
+          custom_avatar_url: nextUrl || null,
+        }),
+      });
+      onUserUpdated(updated, "Profile photo updated");
+    } catch (ex) {
+      onError(ex instanceof Error ? ex.message : "Unable to upload profile photo");
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const syncDiceBearToClerk = async () => {
+    if (!clerkSignedIn) return;
+    const styleForDiceBear = avatarStyle === "clerk-photo" ? "notionists" : avatarStyle;
+    setAvatarBusy(true);
+    try {
+      const pngFile = await rasterizeDiceBearPngFile({
+        styleId: styleForDiceBear,
+        seed: avatarSeed,
+        bg: avatarBg,
+        size: 256,
+      });
+      const uploadedUrl = await setClerkProfileImage(pngFile);
+      setAvatarStyle(styleForDiceBear);
+      if (uploadedUrl) setCustomAvatarUrl(uploadedUrl);
+      const updated = await api.updateProfile({
+        preferences: buildPreferences({
+          avatar_style: styleForDiceBear,
+          custom_avatar_url: uploadedUrl || null,
+        }),
+      });
+      onUserUpdated(updated, "Avatar updated");
+    } catch (ex) {
+      onError(ex instanceof Error ? ex.message : "Unable to update avatar");
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const removeClerkPhoto = async () => {
+    if (!clerkSignedIn) return;
+    setAvatarBusy(true);
+    try {
+      await setClerkProfileImage(null);
+      const fallbackStyle = avatarStyle === "clerk-photo" ? "notionists" : avatarStyle;
+      setAvatarStyle(fallbackStyle);
+      setCustomAvatarUrl("");
+      const updated = await api.updateProfile({
+        preferences: buildPreferences({
+          avatar_style: fallbackStyle,
+          custom_avatar_url: null,
+        }),
+      });
+      onUserUpdated(updated, "Profile photo removed");
+    } catch (ex) {
+      onError(ex instanceof Error ? ex.message : "Unable to remove profile photo");
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const saveProfile = async () => {
+    setAvatarBusy(true);
+    try {
+      let nextCustomUrl = customAvatarUrl.trim() || null;
+      if (clerkSignedIn && avatarStyle !== "clerk-photo") {
+        const pngFile = await rasterizeDiceBearPngFile({
+          styleId: avatarStyle,
+          seed: avatarSeed,
+          bg: avatarBg,
+          size: 256,
+        });
+        const uploadedUrl = await setClerkProfileImage(pngFile);
+        if (uploadedUrl) {
+          nextCustomUrl = uploadedUrl;
+          setCustomAvatarUrl(uploadedUrl);
+        }
+      }
+
       const updated = await api.updateProfile({
         full_name: fullName,
         username: username || undefined,
         email,
-        preferences: buildPreferences(),
+        preferences: buildPreferences({ custom_avatar_url: nextCustomUrl }),
       });
-      onUserUpdated(updated, "Profile & DiceBear avatar saved");
+      onUserUpdated(updated, "Profile saved");
     } catch (ex) {
-      onError(ex instanceof Error ? ex.message : "Failed to update profile");
+      onError(ex instanceof Error ? ex.message : "Unable to save profile");
+    } finally {
+      setAvatarBusy(false);
     }
   };
 
-  const savePrefs = async () => {
-    try {
-      const updated = await api.updateProfile({
-        preferences: buildPreferences(),
-      });
-      onUserUpdated(updated, "Preferences saved");
-    } catch (ex) {
-      onError(ex instanceof Error ? ex.message : "Failed to save preferences");
+  const applyPreferencesImmediately = (
+    overrides: Partial<Preferences>,
+    debounceNetworkMs = 0
+  ) => {
+    const nextPrefs = buildPreferences(overrides);
+    // Apply optimistically right away so UI updates with zero button click
+    onUserUpdated({ ...user, preferences: nextPrefs });
+
+    const persist = async () => {
+      try {
+        const updated = await api.updateProfile({ preferences: nextPrefs });
+        onUserUpdated(updated);
+      } catch (ex) {
+        onError(ex instanceof Error ? ex.message : "Failed to save preferences");
+      }
+    };
+
+    if (urlSaveTimerRef.current !== null) {
+      window.clearTimeout(urlSaveTimerRef.current);
+      urlSaveTimerRef.current = null;
+    }
+
+    if (debounceNetworkMs > 0) {
+      urlSaveTimerRef.current = window.setTimeout(() => {
+        urlSaveTimerRef.current = null;
+        void persist();
+      }, debounceNetworkMs);
+    } else {
+      void persist();
     }
   };
 
@@ -108,14 +307,16 @@ export function SettingsView({
     preferences: buildPreferences(),
   };
 
-  const currentWallpaperCss = resolveWallpaperCss(buildPreferences());
+  const currentPrefs = buildPreferences();
+  const currentWallpaperCss = resolveWallpaperCss(currentPrefs);
+  const previewDark = theme === "dark";
 
   return (
     <div className="page" style={{ maxWidth: 980 }}>
       <PageHeroCard
         icon="settings"
         title="Settings"
-        subtitle="Manage your profile, DiceBear avatar, Pexels card wallpapers and preferences"
+        subtitle="Manage your profile, avatar, and display preferences"
         wallpaperCss={currentWallpaperCss}
       />
 
@@ -137,15 +338,77 @@ export function SettingsView({
           <div className="card-title" style={{ marginBottom: 18 }}>
             Identity & Avatar
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 18, marginBottom: 22 }}>
-            <UserAvatar user={previewUser} size={68} />
-            <div>
-              <div className="cell-strong" style={{ fontSize: 18 }}>
-                {fullName || user.email}
+          <div
+            className="between"
+            style={{ alignItems: "center", gap: 18, marginBottom: 22, flexWrap: "wrap" }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
+              <UserAvatar
+                user={previewUser}
+                size={68}
+                imageUrlOverride={clerkImageUrl}
+                onClick={
+                  clerkSignedIn ? () => avatarFileInputRef.current?.click() : undefined
+                }
+                title={
+                  clerkSignedIn
+                    ? "Click to upload a custom profile photo"
+                    : "Preview avatar"
+                }
+              />
+              <div>
+                <div className="cell-strong" style={{ fontSize: 18 }}>
+                  {fullName || user.email}
+                </div>
+                <div className="muted" style={{ fontSize: 13.5, textTransform: "capitalize" }}>
+                  {email} · Avatar:{" "}
+                  <b style={{ color: "var(--ink)" }}>
+                    {avatarStyle === "clerk-photo" ? "Custom Photo" : avatarStyle}
+                  </b>
+                </div>
               </div>
-              <div className="muted" style={{ fontSize: 13.5 }}>
-                {email} · Style: <b style={{ color: "var(--ink)" }}>{avatarStyle}</b>
-              </div>
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <input
+                ref={avatarFileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                onChange={handleClerkPhotoUpload}
+                style={{ display: "none" }}
+              />
+              {clerkSignedIn && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    disabled={avatarBusy}
+                    onClick={() => avatarFileInputRef.current?.click()}
+                  >
+                    <Icon name="upload" /> Upload Photo
+                  </button>
+                  {avatarStyle !== "clerk-photo" && (
+                    <button
+                      type="button"
+                      className="btn btn--primary btn--sm"
+                      disabled={avatarBusy}
+                      onClick={syncDiceBearToClerk}
+                    >
+                      <Icon name="check" /> Apply Avatar
+                    </button>
+                  )}
+                  {clerkHasCustomImage && (
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      disabled={avatarBusy}
+                      onClick={removeClerkPhoto}
+                    >
+                      <Icon name="trash" /> Remove Photo
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           </div>
 
@@ -178,8 +441,8 @@ export function SettingsView({
           </div>
 
           <div style={{ marginTop: 22 }}>
-            <button className="btn btn--primary" onClick={saveProfile}>
-              <Icon name="check" /> Save profile & avatar
+            <button className="btn btn--primary" disabled={avatarBusy} onClick={saveProfile}>
+              <Icon name="check" /> {avatarBusy ? "Saving…" : "Save Profile"}
             </button>
           </div>
         </div>
@@ -193,69 +456,68 @@ export function SettingsView({
               <Icon name="plus" /> New category
             </button>
           </div>
-          <div
+          <ReorderGridGroup
+            values={orderedCategoryIds}
+            onReorder={setCategoryOrder}
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(265px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fill, minmax(315px, 1fr))",
               gap: 12,
             }}
           >
-            {categories.map((c) => (
-              <div
-                key={c.id}
-                className="between"
-                style={{
-                  padding: "12px 15px",
-                  border: "1px solid var(--border)",
-                  borderRadius: "var(--r-sm)",
-                  background: "var(--surface-2)",
-                }}
-              >
-                <span style={{ display: "flex", alignItems: "center", gap: 10, fontWeight: 600 }}>
-                  <span className="bare-icon" style={{ color: c.color || "var(--blue-600)", fontSize: 18 }}>
-                    <Icon name={c.icon || "tag"} />
-                  </span>
-                  {c.name}
-                  <span
-                    className={"badge " + (c.type === "income" ? "badge--blue" : "")}
-                    style={{ textTransform: "capitalize" }}
-                  >
-                    {c.type}
-                  </span>
-                </span>
-                <span className="row-act">
-                  <MorphEditButton
-                    morphId={`cat-${c.id}`}
-                    title="Edit Category"
-                    tooltip="Edit category"
-                  >
-                    {(close) => (
-                      <CategoryEditorBody
-                        initial={c}
-                        categories={categories}
-                        onCancel={close}
-                        onSaved={(msg) => {
-                          close();
-                          onCategoriesChanged(msg);
-                        }}
-                      />
-                    )}
-                  </MorphEditButton>
-
-                  <MotionTooltip content="Delete category">
-                    <button
-                      type="button"
-                      className="mini-btn danger"
-                      onClick={() => deleteCat(c)}
-                      aria-label="Delete category"
+            {orderedCategories.map((c) => (
+              <ReorderableSurface key={c.id} id={c.id} variant="card">
+                <div className="between cat-card">
+                  <span style={{ display: "flex", alignItems: "center", gap: 10, fontWeight: 600, minWidth: 0 }}>
+                    <span className="bare-icon" style={{ color: c.color || "var(--blue-600)", fontSize: 19 }}>
+                      <Icon name={c.icon || "tag"} />
+                    </span>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {c.name}
+                    </span>
+                    <span
+                      className={"badge " + (c.type === "income" ? "badge--blue" : "")}
+                      style={{ textTransform: "capitalize" }}
                     >
-                      <Icon name="trash" />
-                    </button>
-                  </MotionTooltip>
-                </span>
-              </div>
+                      {c.type}
+                    </span>
+                  </span>
+                  <span className="row-act">
+                    <MorphEditButton
+                      morphId={`cat-${c.id}`}
+                      title="Edit Category"
+                      tooltip="Edit category"
+                    >
+                      {(close) => (
+                        <CategoryEditorBody
+                          initial={c}
+                          categories={categories}
+                          onCancel={close}
+                          onSaved={(msg) => {
+                            close();
+                            onCategoriesChanged(msg);
+                          }}
+                        />
+                      )}
+                    </MorphEditButton>
+
+                    <MotionTooltip content="Delete category">
+                      <button
+                        type="button"
+                        className="mini-btn danger"
+                        onClick={() => deleteCat(c)}
+                        aria-label="Delete category"
+                      >
+                        <Icon name="trash" />
+                      </button>
+                    </MotionTooltip>
+
+                    <CardDragHandle dots={6} tooltip="Drag to reorder category" />
+                  </span>
+                </div>
+              </ReorderableSurface>
             ))}
-          </div>
+          </ReorderGridGroup>
         </div>
       )}
 
@@ -276,7 +538,10 @@ export function SettingsView({
             </div>
             <SegmentedTabs
               value={theme}
-              onValueChange={setTheme}
+              onValueChange={(nextTheme) => {
+                setTheme(nextTheme);
+                applyPreferencesImmediately({ theme: nextTheme });
+              }}
               items={[
                 { value: "light", label: "Light" },
                 { value: "dark", label: "Dark" },
@@ -292,19 +557,23 @@ export function SettingsView({
             style={{ padding: "15px 0", borderBottom: "1px solid var(--line)", gap: 16, flexWrap: "wrap" }}
           >
             <div>
-              <div style={{ fontWeight: 700 }}>Banking Typography (1001Fonts)</div>
+              <div style={{ fontWeight: 700 }}>Typography</div>
               <div className="muted" style={{ fontSize: 13 }}>
-                Select your preferred financial display and ledger typeface pairing.
+                Choose your preferred display and financial number style.
               </div>
             </div>
             <BaseSelect
-              width={320}
+              width={260}
               value={fontPreset}
-              onValueChange={(v) => setFontPreset(v as FontPreset)}
+              onValueChange={(v) => {
+                const nextFont = v as FontPreset;
+                setFontPreset(nextFont);
+                applyPreferencesImmediately({ font_preset: nextFont });
+              }}
               options={[
-                { value: "modern", label: "Modern Corporate — Montserrat + Rajdhani" },
-                { value: "heritage", label: "Private Wealth — Cinzel + Montserrat" },
-                { value: "fintech", label: "Digital Fintech — Exo 2 + Rajdhani" },
+                { value: "fintech", label: "Digital Finance" },
+                { value: "modern", label: "Modern Corporate" },
+                { value: "heritage", label: "Private Wealth" },
               ]}
             />
           </div>
@@ -322,7 +591,11 @@ export function SettingsView({
             <BaseSelect
               width={220}
               value={lang}
-              onValueChange={(v) => setLang(v as Preferences["language"])}
+              onValueChange={(v) => {
+                const nextLang = v as Preferences["language"];
+                setLang(nextLang);
+                applyPreferencesImmediately({ language: nextLang });
+              }}
               options={[
                 { value: "en", label: "English" },
                 { value: "pl", label: "Polski" },
@@ -344,7 +617,11 @@ export function SettingsView({
             <BaseSelect
               width={220}
               value={cur}
-              onValueChange={(v) => setCur(v as Preferences["currency"])}
+              onValueChange={(v) => {
+                const nextCur = v as Preferences["currency"];
+                setCur(nextCur);
+                applyPreferencesImmediately({ currency: nextCur });
+              }}
               options={[
                 { value: "USD", label: "USD — US Dollar" },
                 { value: "EUR", label: "EUR — Euro" },
@@ -353,21 +630,43 @@ export function SettingsView({
             />
           </div>
 
+          <div style={{ padding: "18px 0", borderBottom: "1px solid var(--line)" }}>
+            <HeaderPatternPicker
+              selectedId={headerPattern}
+              customUrl={customHeaderPatternUrl}
+              isDark={previewDark}
+              onChange={(next) => {
+                const urlChanged = next.customPatternUrl !== customHeaderPatternUrl;
+                setHeaderPattern(next.headerPattern);
+                setCustomHeaderPatternUrl(next.customPatternUrl);
+                applyPreferencesImmediately(
+                  {
+                    header_pattern: next.headerPattern,
+                    custom_header_pattern_url: next.customPatternUrl.trim() || null,
+                  },
+                  urlChanged && next.customPatternUrl.trim() !== "" ? 400 : 0
+                );
+              }}
+            />
+          </div>
+
           <div style={{ paddingTop: 18 }}>
             <WallpaperPicker
               selectedId={cardWallpaper}
               customUrl={customWallpaperUrl}
               onChange={(next) => {
+                const urlChanged = next.customUrl !== customWallpaperUrl;
                 setCardWallpaper(next.cardWallpaper);
                 setCustomWallpaperUrl(next.customUrl);
+                applyPreferencesImmediately(
+                  {
+                    card_wallpaper: next.cardWallpaper,
+                    custom_wallpaper_url: next.customUrl.trim() || null,
+                  },
+                  urlChanged && next.customUrl.trim() !== "" ? 400 : 0
+                );
               }}
             />
-          </div>
-
-          <div style={{ marginTop: 18 }}>
-            <button className="btn btn--primary" onClick={savePrefs}>
-              <Icon name="check" /> Save preferences
-            </button>
           </div>
         </div>
       )}
@@ -417,20 +716,29 @@ export function NotificationsDrawer({
 function CategoryEditorBody({
   initial,
   categories,
+  defaultIconStyle = "line",
   onCancel,
   onSaved,
 }: {
   initial: Category | null;
   categories: Category[];
+  defaultIconStyle?: IconStyle;
   onCancel: () => void;
   onSaved: (msg: string) => void;
 }) {
+  const parsedInitial = parseIconToken(initial?.icon || "tag");
   const [name, setName] = useState(initial?.name || "");
   const [type, setType] = useState<CategoryType>(initial?.type || "expense");
   const [color, setColor] = useState(initial?.color || "#0352ff");
-  const [iconName, setIconName] = useState(initial?.icon || "tag");
+  const [pickerMode, setPickerMode] = useState<IconStyle>(
+    parsedInitial.explicitStyle || defaultIconStyle
+  );
+  const [baseIconName, setBaseIconName] = useState(parsedInitial.baseName);
   const [parentId, setParentId] = useState(initial?.parent_id || "");
   const [err, setErr] = useState<string | null>(null);
+
+  const encodedIconValue =
+    pickerMode === "line" ? baseIconName : `${pickerMode}:${baseIconName}`;
 
   const save = async () => {
     if (!name.trim()) {
@@ -439,14 +747,19 @@ function CategoryEditorBody({
     }
     try {
       if (initial) {
-        await api.updateCategory(initial.id, { name: name.trim(), type, color, icon: iconName });
+        await api.updateCategory(initial.id, {
+          name: name.trim(),
+          type,
+          color,
+          icon: encodedIconValue,
+        });
         onSaved("Category updated");
       } else {
         await api.createCategory({
           name: name.trim(),
           type,
           color,
-          icon: iconName,
+          icon: encodedIconValue,
           parent_id: parentId || null,
         });
         onSaved("Category created");
@@ -501,28 +814,45 @@ function CategoryEditorBody({
         </div>
 
         <div className="field" style={{ marginBottom: 14 }}>
-          <label>Flaticon Category Glyph</label>
+          <div className="between" style={{ gap: 8, flexWrap: "wrap" }}>
+            <label>Category Icon (Line or 3D)</label>
+            <SegmentedTabs
+              value={pickerMode}
+              onValueChange={setPickerMode}
+              items={[
+                { value: "line", label: "Line" },
+                { value: "3d-vault", label: "3D Vault" },
+                { value: "3d-fluent", label: "3D Fluent" },
+              ]}
+              layoutId={`cat-icon-mode-${initial?.id || "new"}`}
+              style={{ minWidth: 235 }}
+            />
+          </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 8 }}>
-            {CATEGORY_ICON_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                title={opt.label}
-                onClick={() => setIconName(opt.id)}
-                style={{
-                  height: 36,
-                  borderRadius: "var(--r-xs)",
-                  border: iconName === opt.id ? "2px solid var(--blue-600)" : "1px solid var(--border)",
-                  background: iconName === opt.id ? "var(--blue-600)" : "var(--surface-2)",
-                  color: iconName === opt.id ? "#ffffff" : "var(--ink)",
-                  display: "grid",
-                  placeItems: "center",
-                  fontSize: 15,
-                }}
-              >
-                <Icon name={opt.id} />
-              </button>
-            ))}
+            {CATEGORY_ICON_OPTIONS.map((opt) => {
+              const selected = baseIconName === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  title={opt.label}
+                  onClick={() => setBaseIconName(opt.id)}
+                  style={{
+                    height: 40,
+                    borderRadius: "var(--r-xs)",
+                    border: selected ? "2px solid var(--blue-600)" : "1px solid var(--border)",
+                    background:
+                      selected && pickerMode === "line" ? "var(--blue-600)" : "var(--surface-2)",
+                    color: selected && pickerMode === "line" ? "#ffffff" : "var(--ink)",
+                    display: "grid",
+                    placeItems: "center",
+                    fontSize: pickerMode === "line" ? 16 : 20,
+                  }}
+                >
+                  <Icon name={opt.id} forceStyle={pickerMode} />
+                </button>
+              );
+            })}
           </div>
         </div>
 

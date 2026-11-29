@@ -7,6 +7,7 @@ export type RouteId =
   | "settings";
 
 export type FontPreset = "modern" | "heritage" | "fintech";
+export type IconStyle = "line" | "3d-vault" | "3d-fluent";
 
 export interface Preferences {
   theme: "light" | "dark" | "system";
@@ -15,9 +16,13 @@ export interface Preferences {
   avatar_style?: string;
   avatar_seed?: string | null;
   avatar_bg?: string;
+  custom_avatar_url?: string | null;
   font_preset?: FontPreset;
   card_wallpaper?: string;
   custom_wallpaper_url?: string | null;
+  header_pattern?: string;
+  custom_header_pattern_url?: string | null;
+  icon_style?: IconStyle;
 }
 
 export interface User {
@@ -57,8 +62,49 @@ export interface Account {
   current_balance: string | number;
   money_in: string | number;
   money_out: string | number;
+  institution_name?: string | null;
+  institution_logo_url?: string | null;
+  mask?: string | null;
+  is_plaid_linked?: boolean;
   is_active: boolean;
   recent_transactions: AccountMiniTx[];
+}
+
+export interface PlaidItem {
+  id: string;
+  item_id: string;
+  institution_id: string | null;
+  institution_name: string | null;
+  institution_logo_url?: string | null;
+  country_codes: string;
+  status: string;
+  account_count: number;
+  last_synced_at: string | null;
+  created_at: string;
+}
+
+export interface PlaidStatusResponse {
+  configured: boolean;
+  environment: string;
+  country_codes: string[];
+  redirect_uri_configured: boolean;
+  items: PlaidItem[];
+}
+
+export interface PlaidLinkTokenResponse {
+  link_token: string;
+  expiration?: string | null;
+  environment: string;
+  country_codes: string[];
+}
+
+export interface PlaidSyncResponse {
+  item: PlaidItem;
+  accounts_linked: number;
+  transactions_added: number;
+  transactions_modified: number;
+  transactions_removed: number;
+  status_note?: string | null;
 }
 
 export type CategoryType = "income" | "expense" | "transfer";
@@ -80,15 +126,20 @@ export interface Transaction {
   id: string;
   account_id: string;
   account_name: string;
+  account_institution_name?: string | null;
+  account_logo_url?: string | null;
   category_id: string;
   category_name: string;
   category_color: string;
+  category_icon?: string | null;
   user_id: string;
   amount: string | number;
   signed_amount: string | number;
   transaction_date: string;
   type: TxType;
   description: string | null;
+  merchant_name?: string | null;
+  merchant_logo_url?: string | null;
   reference_no: string | null;
   is_reconciled: boolean;
   created_at: string;

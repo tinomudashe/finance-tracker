@@ -28,7 +28,7 @@ def utcnow() -> datetime:
 
 
 def default_preferences() -> dict[str, Any]:
-    return {"theme": "light", "language": "en", "currency": "USD"}
+    return {"theme": "light", "language": "en", "currency": "USD", "font_preset": "fintech"}
 
 
 JSONVariant = JSON().with_variant(JSONB(), "postgresql")
@@ -42,6 +42,9 @@ class User(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    clerk_user_id: Mapped[Optional[str]] = mapped_column(
+        String(128), nullable=True, unique=True, index=True
+    )
     email: Mapped[str] = mapped_column(String(255), nullable=False)
     username: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -58,12 +61,52 @@ class User(Base):
     )
 
     accounts: Mapped[list["Account"]] = relationship(back_populates="user")
+    plaid_items: Mapped[list["PlaidItem"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
     categories: Mapped[list["Category"]] = relationship(back_populates="user")
     transactions: Mapped[list["Transaction"]] = relationship(back_populates="user")
     budgets: Mapped[list["Budget"]] = relationship(back_populates="user")
     reports: Mapped[list["Report"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+
+
+class PlaidItem(Base):
+    __tablename__ = "plaid_items"
+    __table_args__ = (
+        UniqueConstraint("item_id", name="uq_plaid_items_item_id"),
+        Index("idx_plaid_items_user", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE", name="fk_plaid_items_user"),
+        nullable=False,
+    )
+    item_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    access_token_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
+    institution_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    institution_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    institution_logo_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    sync_cursor: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    country_codes: Mapped[str] = mapped_column(
+        String(120), nullable=False, default="PL,FR,DE,ES,NL,IE"
+    )
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")
+    last_synced_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    user: Mapped["User"] = relationship(back_populates="plaid_items")
+    accounts: Mapped[list["Account"]] = relationship(back_populates="plaid_item")
 
 
 class Account(Base):
@@ -82,6 +125,17 @@ class Account(Base):
         ForeignKey("users.id", ondelete="RESTRICT", name="fk_accounts_user"),
         nullable=False,
     )
+    plaid_item_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("plaid_items.id", ondelete="SET NULL", name="fk_accounts_plaid_item"),
+        nullable=True,
+    )
+    plaid_account_id: Mapped[Optional[str]] = mapped_column(
+        String(128), nullable=True, unique=True, index=True
+    )
+    institution_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    institution_logo_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    mask: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     account_type: Mapped[str] = mapped_column(String(20), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
@@ -97,6 +151,7 @@ class Account(Base):
     )
 
     user: Mapped["User"] = relationship(back_populates="accounts")
+    plaid_item: Mapped[Optional["PlaidItem"]] = relationship(back_populates="accounts")
     transactions: Mapped[list["Transaction"]] = relationship(back_populates="account")
 
 
@@ -174,7 +229,12 @@ class Transaction(Base):
     transaction_date: Mapped[date] = mapped_column(Date, nullable=False)
     type: Mapped[str] = mapped_column(String(10), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    merchant_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    merchant_logo_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     reference_no: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    plaid_transaction_id: Mapped[Optional[str]] = mapped_column(
+        String(128), nullable=True, unique=True, index=True
+    )
     is_reconciled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow

@@ -4,7 +4,8 @@ import { motion } from "motion/react";
 import type { Preferences, RouteId, User } from "../types";
 import { LABELS } from "../utils/format";
 import { UserAvatar } from "./Avatar";
-import { LanguageDropdown } from "./BaseControls";
+import { BaseScrollArea, LanguageDropdown } from "./BaseControls";
+import { ClerkHeaderUserControl, useClerkBridge } from "./ClerkPortal";
 import { Icon } from "./Icons";
 import { MotionTooltip } from "./MotionPatterns";
 
@@ -30,6 +31,7 @@ export function HeaderBar({
   onLogout: () => void;
 }) {
   const lang = user.preferences?.language || "en";
+  const { isSignedIn: signedInWithClerk } = useClerkBridge();
   return (
     <header className="sf-global">
       <MotionTooltip content="Dashboard Home" side="bottom">
@@ -80,11 +82,15 @@ export function HeaderBar({
           </button>
         </MotionTooltip>
 
-        <MotionTooltip content={`${user.full_name || user.email} — Customize Avatar`} side="bottom">
-          <span>
-            <UserAvatar user={user} size={42} onClick={onGoSettings} />
-          </span>
-        </MotionTooltip>
+        {signedInWithClerk ? (
+          <ClerkHeaderUserControl />
+        ) : (
+          <MotionTooltip content={`${user.full_name || user.email} — Customize Avatar`} side="bottom">
+            <span>
+              <UserAvatar user={user} size={42} onClick={onGoSettings} />
+            </span>
+          </MotionTooltip>
+        )}
       </div>
     </header>
   );
@@ -172,7 +178,9 @@ export function Modal({
                 <Icon name="close" />
               </Dialog.Close>
             </div>
-            <div className="modal__body">{children}</div>
+            <BaseScrollArea className="bui-scroll-flex" contentClassName="modal__body">
+              {children}
+            </BaseScrollArea>
             {footer && <div className="modal__foot">{footer}</div>}
           </Dialog.Popup>
         </div>
@@ -203,7 +211,9 @@ export function Drawer({
               <Icon name="close" />
             </Dialog.Close>
           </div>
-          <div className="drawer__body">{children}</div>
+          <BaseScrollArea className="bui-scroll-flex" contentClassName="drawer__body">
+            {children}
+          </BaseScrollArea>
           {footer && <div className="drawer__foot">{footer}</div>}
         </Dialog.Popup>
       </Dialog.Portal>

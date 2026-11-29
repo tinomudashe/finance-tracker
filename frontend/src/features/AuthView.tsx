@@ -3,11 +3,13 @@ import { motion } from "motion/react";
 import { api } from "../api/client";
 import { buildDiceBearDataUri, DICEBEAR_STYLES } from "../components/Avatar";
 import { BaseInput, PasswordInput, SegmentedTabs } from "../components/BaseControls";
+import { ClerkPortalEmbed, useClerkBridge } from "../components/ClerkPortal";
 import { Icon } from "../components/Icons";
 import { InteractiveContourLines } from "../components/InteractiveContourLines";
 import type { User } from "../types";
 
 export function AuthView({ onAuth }: { onAuth: (u: User) => void }) {
+  const { enabled: clerkEnabled } = useClerkBridge();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("daniel.brooks@gmail.com");
   const [password, setPassword] = useState("Password123!");
@@ -16,6 +18,10 @@ export function AuthView({ onAuth }: { onAuth: (u: User) => void }) {
   const [avatarStyle, setAvatarStyle] = useState("notionists");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const isDark =
+    typeof document !== "undefined" &&
+    document.documentElement.getAttribute("data-theme") === "dark";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,19 +67,29 @@ export function AuthView({ onAuth }: { onAuth: (u: User) => void }) {
       <InteractiveContourLines />
 
       <motion.div
-        className="auth-card"
+        className="auth-card auth-card--portal"
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
       >
-        <div style={{ display: "flex", justifyContent: "center", marginBottom: 26 }}>
+        <div className="ft-portal-brand">
           <motion.img
             src="/logo.svg"
             alt="FinanceTrace"
             whileHover={{ scale: 1.04 }}
             transition={{ duration: 0.16 }}
-            style={{ width: 60, height: 60, borderRadius: 12, display: "block" }}
+            className="ft-portal-logo"
           />
+          <div className="ft-portal-title-group">
+            <h1 className="ft-portal-heading">
+              {mode === "login" ? "Welcome back to FinanceTrace" : "Create your FinanceTrace Vault"}
+            </h1>
+            <p className="ft-portal-subtitle">
+              {mode === "login"
+                ? "Sign in to your personal finance workspace or explore the interactive demo."
+                : "Set up your personal banking workspace in seconds."}
+            </p>
+          </div>
         </div>
 
         <SegmentedTabs
@@ -92,108 +108,105 @@ export function AuthView({ onAuth }: { onAuth: (u: User) => void }) {
 
         {err && <div className="error-banner">{err}</div>}
 
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {mode === "register" && (
-            <>
-              <div className="field">
-                <label htmlFor="fullName">Full name</label>
-                <BaseInput
-                  id="fullName"
-                  placeholder="Daniel Brooks"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="username">Username (optional)</label>
-                <BaseInput
-                  id="username"
-                  placeholder="danielbrooks"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label>Choose Avatar Style (DiceBear)</label>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 8 }}>
-                  {DICEBEAR_STYLES.slice(0, 6).map((s) => {
-                    const uri = buildDiceBearDataUri({
-                      styleId: s.id,
-                      seed: previewSeed,
-                      bg: "0352ff",
-                      size: 72,
-                    });
-                    const active = avatarStyle === s.id;
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        title={s.label}
-                        onClick={() => setAvatarStyle(s.id)}
-                        style={{
-                          padding: 6,
-                          borderRadius: "var(--r-sm)",
-                          border: active ? "2px solid var(--blue-600)" : "1px solid var(--border)",
-                          background: "var(--surface-2)",
-                          display: "grid",
-                          placeItems: "center",
-                        }}
-                      >
-                        <img
-                          src={uri}
-                          alt={s.label}
-                          style={{ width: 38, height: 38, borderRadius: "50%", display: "block" }}
-                        />
-                      </button>
-                    );
-                  })}
+        {clerkEnabled ? (
+          <ClerkPortalEmbed mode={mode} isDark={isDark} />
+        ) : (
+          <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            {mode === "register" && (
+              <>
+                <div className="field">
+                  <label htmlFor="fullName">Full name</label>
+                  <BaseInput
+                    id="fullName"
+                    placeholder="Daniel Brooks"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    required
+                  />
                 </div>
-              </div>
-            </>
-          )}
-          <div className="field">
-            <label htmlFor="email">Email address</label>
-            <BaseInput
-              id="email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="password">Password</label>
-            <PasswordInput
-              id="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              minLength={8}
-              required
-            />
-          </div>
-          <button
-            className="btn btn--primary"
-            type="submit"
-            disabled={busy}
-            style={{ width: "100%", maxWidth: 340, margin: "8px auto 0", height: 46 }}
-          >
-            {busy ? "Please wait…" : mode === "login" ? "Sign In" : "Create Account"}
-          </button>
-        </form>
+                <div className="field">
+                  <label htmlFor="username">Username (optional)</label>
+                  <BaseInput
+                    id="username"
+                    placeholder="danielbrooks"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label>Choose Avatar Style</label>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 8 }}>
+                    {DICEBEAR_STYLES.slice(0, 6).map((s) => {
+                      const uri = buildDiceBearDataUri({
+                        styleId: s.id,
+                        seed: previewSeed,
+                        bg: "0352ff",
+                        size: 72,
+                      });
+                      const active = avatarStyle === s.id;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          title={s.label}
+                          onClick={() => setAvatarStyle(s.id)}
+                          style={{
+                            padding: 6,
+                            borderRadius: "var(--r-sm)",
+                            border: active ? "2px solid var(--blue-600)" : "1px solid var(--border)",
+                            background: "var(--surface-2)",
+                            display: "grid",
+                            placeItems: "center",
+                          }}
+                        >
+                          <img
+                            src={uri}
+                            alt={s.label}
+                            style={{ width: 38, height: 38, borderRadius: "50%", display: "block" }}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+            <div className="field">
+              <label htmlFor="email">Email address</label>
+              <BaseInput
+                id="email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="password">Password</label>
+              <PasswordInput
+                id="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                minLength={8}
+                required
+              />
+            </div>
+            <button
+              className="btn btn--primary"
+              type="submit"
+              disabled={busy}
+              style={{ width: "100%", maxWidth: 340, margin: "8px auto 0", height: 46 }}
+            >
+              {busy ? "Please wait…" : mode === "login" ? "Sign In" : "Create Account"}
+            </button>
+          </form>
+        )}
 
-        <div
-          style={{
-            marginTop: 22,
-            paddingTop: 16,
-            borderTop: "1px solid var(--line)",
-            textAlign: "center",
-          }}
-        >
+        <div className="ft-portal-demo-divider">
           <button
             type="button"
             className="btn btn--ghost"
-            style={{ width: "100%", maxWidth: 340 }}
+            style={{ width: "100%" }}
             onClick={handleDemo}
             disabled={busy}
           >

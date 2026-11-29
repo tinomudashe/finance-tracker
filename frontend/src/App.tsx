@@ -1,10 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { api } from "./api/client";
-import { AppToastProvider, showAppToast } from "./components/BaseControls";
+import { api, hasAccessToken, setAccessToken } from "./api/client";
+import { AppToastProvider, BaseScrollArea, showAppToast } from "./components/BaseControls";
+import { useClerkBridge } from "./components/ClerkPortal";
 import { MotionTooltipProvider, WorkspaceSkeleton } from "./components/MotionPatterns";
+import { PlaidOAuthRedirectHandler } from "./components/PlaidConnectModal";
 import { HeaderBar, TopNav } from "./components/Shell";
-import { resolveWallpaperCss } from "./components/Wallpapers";
+import {
+  HeaderPatternProvider,
+  resolveHeaderPatternCss,
+  resolveWallpaperCss,
+} from "./components/Wallpapers";
 import { AccountsView } from "./features/AccountsView";
 import { AuthView } from "./features/AuthView";
 import { BudgetsView } from "./features/BudgetsView";
@@ -25,8 +31,18 @@ import type {
 } from "./types";
 
 export default function App() {
+  const {
+    enabled: clerkEnabled,
+    isLoaded: clerkLoaded,
+    isSignedIn: clerkSignedIn,
+    clerkUserId,
+    signOutClerk,
+  } = useClerkBridge();
   const [user, setUser] = useState<User | null>(null);
   const [booting, setBooting] = useState(true);
+  const [authSyncError, setAuthSyncError] = useState<string | null>(null);
+  const [authRetryTick, setAuthRetryTick] = useState(0);
+  const prevClerkSignedIn = useRef(false);
   const [route, setRoute] = useState<RouteId>(
     () => (localStorage.getItem("ft_route") as RouteId) || "dashboard"
   );
@@ -60,7 +76,7 @@ export default function App() {
           : "light"
         : pref;
     document.documentElement.setAttribute("data-theme", resolved);
-    document.documentElement.setAttribute("data-font", user?.preferences?.font_preset || "modern");
+    document.documentElement.setAttribute("data-font", user?.preferences?.font_preset || "fintech");
   }, [user?.preferences?.theme, user?.preferences?.font_preset]);
 
   const refreshWorkspace = useCallback(async () => {
@@ -82,12 +98,88 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (clerkEnabled && !clerkLoaded) {
+      return;
+    }
+
+    let cancelled = false;
+
+    if (clerkEnabled && clerkSignedIn) {
+      prevClerkSignedIn.current = true;
+      setAccessToken(null);
+      setBooting(true);
+      setAuthSyncError(null);
+
+      (async () => {
+        try {
+          const u = await api.me();
+          if (!cancelled) {
+            setUser(u);
+            setAuthSyncError(null);
+          }
+        } catch {
+          await new Promise((r) => setTimeout(r, 350));
+          if (cancelled) return;
+          try {
+            const u = await api.me();
+            if (!cancelled) {
+              setUser(u);
+              setAuthSyncError(null);
+            }
+          } catch {
+            if (!cancelled) {
+              setUser(null);
+              setAuthSyncError(
+                "Unable to connect to your account right now. Please try again."
+              );
+            }
+          }
+        } finally {
+          if (!cancelled) setBooting(false);
+        }
+      })();
+
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (prevClerkSignedIn.current) {
+      prevClerkSignedIn.current = false;
+      setAccessToken(null);
+      setUser(null);
+      setSummary(null);
+      setAuthSyncError(null);
+      setBooting(false);
+      return;
+    }
+
+    if (clerkEnabled && !hasAccessToken()) {
+      setUser(null);
+      setBooting(false);
+      return;
+    }
+
+    setBooting(true);
     api
       .me()
-      .then((u) => setUser(u))
-      .catch(() => setUser(null))
-      .finally(() => setBooting(false));
-  }, []);
+      .then((u) => {
+        if (!cancelled) setUser(u);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAccessToken(null);
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setBooting(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [clerkEnabled, clerkLoaded, clerkSignedIn, clerkUserId, authRetryTick]);
 
   useEffect(() => {
     if (user) {
@@ -122,40 +214,98 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    await api.logout();
+    prevClerkSignedIn.current = false;
+    setAuthSyncError(null);
+    if (clerkSignedIn) {
+      await signOutClerk();
+    }
+    await api.logout().catch(() => {
+      setAccessToken(null);
+    });
     setUser(null);
     setSummary(null);
   };
 
   const currency = user?.preferences?.currency || "USD";
+  const prefTheme = user?.preferences?.theme || "light";
+  const isDarkTheme =
+    prefTheme === "dark" ||
+    (prefTheme === "system" &&
+      typeof window !== "undefined" &&
+      Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches));
   const wallpaperCss = resolveWallpaperCss(user?.preferences);
+  const headerPatternCss = resolveHeaderPatternCss(user?.preferences, isDarkTheme);
 
   return (
     <AppToastProvider>
-      <MotionTooltipProvider>
-        {booting ? (
-          <WorkspaceSkeleton />
-        ) : !user ? (
-          <AuthView onAuth={(u) => setUser(u)} />
-        ) : !summary ? (
-          <WorkspaceSkeleton />
-        ) : (
-          <div className="app">
-            <HeaderBar
-              user={user}
-              searchQuery={searchQuery}
-              onSearchChange={handleGlobalSearch}
-              onBell={() => setNotifOpen(true)}
-              hasAlerts={notifications.some((n) => n.kind === "warn")}
-              onSelectLanguage={handleSelectLanguage}
-              onGoHome={() => go("dashboard")}
-              onGoSettings={() => go("settings")}
-              onLogout={handleLogout}
-            />
-            <TopNav route={route} go={go} language={user.preferences?.language} />
+      <HeaderPatternProvider patternCss={headerPatternCss} isDark={isDarkTheme}>
+        <MotionTooltipProvider>
+          {booting || (clerkEnabled && !clerkLoaded) ? (
+            <WorkspaceSkeleton />
+          ) : !user ? (
+            clerkEnabled && clerkSignedIn ? (
+              authSyncError ? (
+                <div className="auth-shell">
+                  <div
+                    className="auth-card auth-card--portal"
+                    style={{ textAlign: "center", maxWidth: 440 }}
+                  >
+                    <h2 className="ft-portal-heading" style={{ marginBottom: 8 }}>
+                      Connecting your FinanceTrace Vault
+                    </h2>
+                    <p className="ft-portal-subtitle" style={{ marginBottom: 20 }}>
+                      {authSyncError}
+                    </p>
+                    <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
+                      <button
+                        type="button"
+                        className="btn btn--primary"
+                        onClick={() => setAuthRetryTick((n) => n + 1)}
+                      >
+                        Retry Connection
+                      </button>
+                      <button type="button" className="btn btn--ghost" onClick={handleLogout}>
+                        Sign Out
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <WorkspaceSkeleton />
+              )
+            ) : (
+              <AuthView onAuth={(u) => setUser(u)} />
+            )
+          ) : !summary ? (
+            <WorkspaceSkeleton />
+          ) : (
+            <div className="app">
+              <PlaidOAuthRedirectHandler
+                onSynced={async (msg) => {
+                  await refreshWorkspace();
+                  showToast(msg);
+                }}
+                onError={showErrorToast}
+              />
+              <HeaderBar
+                user={user}
+                searchQuery={searchQuery}
+                onSearchChange={handleGlobalSearch}
+                onBell={() => setNotifOpen(true)}
+                hasAlerts={notifications.some((n) => n.kind === "warn")}
+                onSelectLanguage={handleSelectLanguage}
+                onGoHome={() => go("dashboard")}
+                onGoSettings={() => go("settings")}
+                onLogout={handleLogout}
+              />
+              <TopNav route={route} go={go} language={user.preferences?.language} />
 
             <div className="main">
-              <div className="scroll">
+              <BaseScrollArea
+                className="bui-scroll-flex"
+                fadeEdges={false}
+                viewportClassName="scroll"
+              >
                 <AnimatePresence mode="wait">
                   <motion.div
                     key={route}
@@ -211,6 +361,7 @@ export default function App() {
                         accounts={accounts}
                         transactions={transactions}
                         currency={currency}
+                        language={user.preferences?.language || "en"}
                         wallpaperCss={wallpaperCss}
                         onChanged={async (msg) => {
                           await refreshWorkspace();
@@ -247,7 +398,7 @@ export default function App() {
                         notifications={notifications}
                         onUserUpdated={(u, msg) => {
                           setUser(u);
-                          showToast(msg);
+                          if (msg) showToast(msg);
                         }}
                         onCategoriesChanged={async (msg) => {
                           await refreshWorkspace();
@@ -258,7 +409,7 @@ export default function App() {
                     )}
                   </motion.div>
                 </AnimatePresence>
-              </div>
+              </BaseScrollArea>
             </div>
 
             {txModal && (
@@ -284,7 +435,8 @@ export default function App() {
             )}
           </div>
         )}
-      </MotionTooltipProvider>
+        </MotionTooltipProvider>
+      </HeaderPatternProvider>
     </AppToastProvider>
   );
 }

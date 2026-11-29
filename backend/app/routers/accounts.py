@@ -104,7 +104,7 @@ async def delete_account(
     if tx_count and tx_count > 0:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Cannot delete an account that has historical transactions (ON DELETE RESTRICT).",
+            detail="This account has recorded transactions and cannot be deleted. Move or delete its transactions first.",
         )
 
     try:
@@ -114,7 +114,7 @@ async def delete_account(
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Account is referenced by ledger records and cannot be deleted.",
+            detail="This account has recorded transactions and cannot be deleted.",
         ) from exc
 
     await store.invalidate_user_cache(str(current_user.id))

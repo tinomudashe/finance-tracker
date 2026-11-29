@@ -7,6 +7,9 @@ import type {
   DashboardSummary,
   NotificationItem,
   PaginatedTransactions,
+  PlaidLinkTokenResponse,
+  PlaidStatusResponse,
+  PlaidSyncResponse,
   Preferences,
   ReportAnalyticsSummary,
   ReportRecord,
@@ -17,6 +20,27 @@ import type {
 
 let accessToken: string | null = localStorage.getItem("ft_token");
 
+export interface ClerkAuthBridge {
+  getToken: () => Promise<string | null>;
+  email?: string | null;
+  fullName?: string | null;
+  username?: string | null;
+}
+
+let clerkBridge: ClerkAuthBridge | null = null;
+
+export function configureClerkBridge(bridge: ClerkAuthBridge | null): void {
+  clerkBridge = bridge;
+}
+
+export function hasClerkBridge(): boolean {
+  return clerkBridge !== null;
+}
+
+export function hasAccessToken(): boolean {
+  return Boolean(accessToken);
+}
+
 export function setAccessToken(tok: string | null): void {
   accessToken = tok;
   if (tok) localStorage.setItem("ft_token", tok);
@@ -25,8 +49,24 @@ export function setAccessToken(tok: string | null): void {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers || {});
-  if (accessToken) {
-    headers.set("Authorization", `Bearer ${accessToken}`);
+  let bearer = accessToken;
+
+  if (clerkBridge) {
+    let clerkTok = await clerkBridge.getToken();
+    if (!clerkTok) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      clerkTok = await clerkBridge?.getToken() ?? null;
+    }
+    bearer = clerkTok;
+    if (clerkTok) {
+      if (clerkBridge.email) headers.set("X-Clerk-User-Email", clerkBridge.email);
+      if (clerkBridge.fullName) headers.set("X-Clerk-User-Name", clerkBridge.fullName);
+      if (clerkBridge.username) headers.set("X-Clerk-User-Username", clerkBridge.username);
+    }
+  }
+
+  if (bearer) {
+    headers.set("Authorization", `Bearer ${bearer}`);
   }
   if (!(init.body instanceof FormData) && init.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
@@ -284,4 +324,43 @@ export const api = {
       { method: "POST", body: fd }
     );
   },
+
+  // Plaid Open Banking (EU PSD2 & Sandbox)
+  getPlaidStatus: () => request<PlaidStatusResponse>("/api/plaid/status"),
+  createPlaidLinkToken: (payload?: { country_codes?: string[]; language?: string }) =>
+    request<PlaidLinkTokenResponse>("/api/plaid/link-token", {
+      method: "POST",
+      body: JSON.stringify(payload || {}),
+    }),
+  exchangePlaidPublicToken: (payload: {
+    public_token: string;
+    institution_id?: string | null;
+    institution_name?: string | null;
+    country_codes?: string[];
+  }) =>
+    request<PlaidSyncResponse>("/api/plaid/exchange-token", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  plaidSandboxQuickConnect: (payload?: {
+    institution_id?: string;
+    institution_name?: string;
+  }) =>
+    request<PlaidSyncResponse>("/api/plaid/sandbox/quick-connect", {
+      method: "POST",
+      body: JSON.stringify(payload || {}),
+    }),
+  syncPlaidItem: (plaidItemId: string) =>
+    request<PlaidSyncResponse>(`/api/plaid/items/${plaidItemId}/sync`, {
+      method: "POST",
+    }),
+  syncAllPlaidItems: () =>
+    request<{
+      items_synced: number;
+      transactions_added: number;
+      transactions_modified: number;
+      transactions_removed: number;
+    }>("/api/plaid/sync-all", { method: "POST" }),
+  disconnectPlaidItem: (plaidItemId: string) =>
+    request<void>(`/api/plaid/items/${plaidItemId}`, { method: "DELETE" }),
 };
