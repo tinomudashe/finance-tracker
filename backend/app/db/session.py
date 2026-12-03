@@ -3,11 +3,87 @@ from collections.abc import AsyncGenerator
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from sqlalchemy import event
+from fastapi import HTTPException, status
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
+
+_SCHEMA_BOOTSTRAPPED = False
+
+_PG_ADDITIVE_DDL = (
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS clerk_user_id VARCHAR(128)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_clerk_user_id ON users (clerk_user_id)",
+    """
+    CREATE TABLE IF NOT EXISTS plaid_items (
+        id UUID PRIMARY KEY,
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        item_id VARCHAR(128) NOT NULL UNIQUE,
+        access_token_encrypted TEXT NOT NULL,
+        institution_id VARCHAR(64),
+        institution_name VARCHAR(120),
+        institution_logo_url TEXT,
+        sync_cursor TEXT,
+        country_codes VARCHAR(120) NOT NULL DEFAULT 'US,IE,GB,FR,DE,ES,NL',
+        status VARCHAR(24) NOT NULL DEFAULT 'active',
+        last_synced_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_plaid_items_user ON plaid_items (user_id)",
+    "ALTER TABLE plaid_items ADD COLUMN IF NOT EXISTS institution_logo_url TEXT",
+    "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS plaid_item_id UUID REFERENCES plaid_items(id) ON DELETE SET NULL",
+    "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS plaid_account_id VARCHAR(128)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS ix_accounts_plaid_account_id ON accounts (plaid_account_id)",
+    "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS institution_name VARCHAR(120)",
+    "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS institution_logo_url TEXT",
+    "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS mask VARCHAR(16)",
+    "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS plaid_transaction_id VARCHAR(128)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS ix_transactions_plaid_transaction_id ON transactions (plaid_transaction_id)",
+    "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS merchant_name VARCHAR(120)",
+    "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS merchant_logo_url TEXT",
+    """
+    CREATE OR REPLACE VIEW budget_utilization AS
+    SELECT
+        b.id,
+        b.user_id,
+        b.category_id,
+        c.name AS category_name,
+        c.color AS category_color,
+        b.name,
+        b.amount_limit,
+        b.period,
+        b.start_date,
+        b.end_date,
+        b.alert_threshold,
+        COALESCE(SUM(t.amount), 0.00)::DECIMAL(15,2) AS amount_spent,
+        (b.amount_limit - COALESCE(SUM(t.amount), 0.00))::DECIMAL(15,2) AS remaining_balance,
+        ROUND(
+            COALESCE(SUM(t.amount), 0.00) / NULLIF(b.amount_limit, 0) * 100,
+            2
+        ) AS pct_used,
+        CASE
+            WHEN COALESCE(SUM(t.amount), 0.00) / NULLIF(b.amount_limit, 0) * 100 >= b.alert_threshold
+            THEN TRUE ELSE FALSE
+        END AS alert_triggered,
+        CASE
+            WHEN COALESCE(SUM(t.amount), 0.00) > b.amount_limit
+            THEN TRUE ELSE FALSE
+        END AS over_budget
+    FROM budgets b
+    JOIN categories c ON c.id = b.category_id
+    LEFT JOIN transactions t
+        ON t.category_id = b.category_id
+        AND t.user_id = b.user_id
+        AND t.transaction_date BETWEEN b.start_date AND b.end_date
+        AND t.type = 'debit'
+    GROUP BY
+        b.id, b.user_id, b.category_id, c.name, c.color,
+        b.name, b.amount_limit, b.period, b.start_date, b.end_date, b.alert_threshold
+    """,
+)
 
 
 def build_async_engine_config(
@@ -17,13 +93,7 @@ def build_async_engine_config(
 ) -> tuple[str, dict[str, Any]]:
     """
     Normalize Postgres / Neon Lakebase (`DATABASE_URL` / `DATABASE_URL_UNPOOLED`) and SQLite URLs
-    for SQLAlchemy's async engine (`asyncpg` / `aiosqlite`):
-      - Converts `postgres://` and `postgresql://` to `postgresql+asyncpg://`.
-      - Strips libpq-only query flags (`sslmode`, `channel_binding`) unsupported by `asyncpg` and
-        maps TLS onto `connect_args={"ssl": "require"}`.
-      - On Neon `-pooler` endpoints (PgBouncer transaction mode) or Vercel serverless functions,
-        disables session-scoped prepared statement caching (`statement_cache_size=0`) and uses
-        `NullPool` so pooling is delegated cleanly to Neon's pooler.
+    for SQLAlchemy's async engine (`asyncpg` / `aiosqlite`).
     """
     cleaned = raw_url.strip().strip('"').strip("'")
     if cleaned.startswith("sqlite"):
@@ -41,7 +111,7 @@ def build_async_engine_config(
     hostname = (parts.hostname or "").lower()
     is_pooler = "-pooler." in hostname
     is_neon = hostname.endswith(".neon.tech")
-    is_serverless = bool(os.getenv("VERCEL"))
+    is_serverless = bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
 
     ssl_mode: str | None = None
     kept_params: list[tuple[str, str]] = []
@@ -51,7 +121,6 @@ def build_async_engine_config(
             ssl_mode = v.lower()
             continue
         if kl == "channel_binding":
-            # libpq-only flag emitted by Neon connection strings; unsupported by asyncpg
             continue
         kept_params.append((k, v))
 
@@ -77,7 +146,7 @@ def build_async_engine_config(
     return normalized_url, engine_kwargs
 
 
-_db_url, _db_kwargs = build_async_engine_config(settings.DATABASE_URL)
+_db_url, _db_kwargs = build_async_engine_config(settings.effective_database_url)
 engine = create_async_engine(_db_url, **_db_kwargs)
 
 if _db_url.startswith("sqlite"):
@@ -97,6 +166,55 @@ AsyncSessionLocal = async_sessionmaker(
 )
 
 
+async def ensure_database_schema() -> None:
+    """
+    Idempotently ensure core tables, additive Clerk/Plaid columns, and the `budget_utilization`
+    view exist — even in serverless runtimes (Vercel) where ASGI `lifespan` may be skipped or a
+    newly attached Neon branch hasn't had manual CLI migrations run yet.
+    """
+    global _SCHEMA_BOOTSTRAPPED
+    if _SCHEMA_BOOTSTRAPPED:
+        return
+
+    import app.models  # noqa: F401
+    from app.db.base import Base
+
+    raw_ddl_url = (
+        settings.DATABASE_URL
+        if settings.DATABASE_URL.strip().startswith("sqlite")
+        else settings.effective_unpooled_database_url
+    )
+    ddl_url, ddl_kwargs = build_async_engine_config(raw_ddl_url, force_null_pool=True)
+    ddl_engine = create_async_engine(ddl_url, **ddl_kwargs)
+    try:
+        async with ddl_engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+            if conn.dialect.name == "postgresql":
+                for stmt in _PG_ADDITIVE_DDL:
+                    await conn.execute(text(stmt))
+        _SCHEMA_BOOTSTRAPPED = True
+    finally:
+        await ddl_engine.dispose()
+
+
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
+    if os.getenv("VERCEL"):
+        eff = settings.effective_database_url
+        host = (urlsplit(eff).hostname or "").lower()
+        if host in ("localhost", "127.0.0.1", "postgres", ""):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "DATABASE_URL is not configured in Vercel Environment Variables yet. "
+                    "Add your Neon DATABASE_URL in Vercel Project Settings -> Environment Variables and redeploy."
+                ),
+            )
+
+    if not _SCHEMA_BOOTSTRAPPED:
+        try:
+            await ensure_database_schema()
+        except Exception:
+            pass
+
     async with AsyncSessionLocal() as session:
         yield session

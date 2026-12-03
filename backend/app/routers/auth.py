@@ -1,17 +1,23 @@
+import sys
 import uuid
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+_BACKEND_ROOT = str(Path(__file__).resolve().parents[2])
+if _BACKEND_ROOT not in sys.path:
+    sys.path.insert(0, _BACKEND_ROOT)
 
-from app.core.cache import store
-from app.core.config import settings
-from app.core.deps import get_current_user
-from app.core.security import create_token, decode_token, hash_password, verify_password
-from app.db.session import get_db
-from app.models import Category, User
-from app.schemas import AuthResponse, LoginRequest, RegisterRequest, UserRead
-from scripts.seed import seed_demo_data
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status  # noqa: E402
+from sqlalchemy import select  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
+
+from app.core.cache import store  # noqa: E402
+from app.core.config import settings  # noqa: E402
+from app.core.deps import get_current_user  # noqa: E402
+from app.core.security import create_token, decode_token, hash_password, verify_password  # noqa: E402
+from app.db.session import get_db  # noqa: E402
+from app.models import Category, User  # noqa: E402
+from app.schemas import AuthResponse, LoginRequest, RegisterRequest, UserRead  # noqa: E402
+from scripts.seed import seed_demo_data  # noqa: E402
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 

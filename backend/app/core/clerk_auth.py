@@ -43,7 +43,7 @@ def derive_clerk_issuer(publishable_key: str) -> str:
 def get_clerk_jwks_url() -> str:
     if settings.CLERK_JWKS_URL.strip():
         return settings.CLERK_JWKS_URL.strip()
-    issuer = derive_clerk_issuer(settings.CLERK_PUBLISHABLE_KEY)
+    issuer = derive_clerk_issuer(settings.effective_clerk_publishable_key)
     return f"{issuer}/.well-known/jwks.json" if issuer else ""
 
 
@@ -194,7 +194,7 @@ async def verify_clerk_session_token(token: str) -> dict[str, Any]:
             detail="Clerk session token is not active yet",
         )
 
-    expected_issuer = derive_clerk_issuer(settings.CLERK_PUBLISHABLE_KEY)
+    expected_issuer = derive_clerk_issuer(settings.effective_clerk_publishable_key)
     tok_iss = (payload.get("iss") or "").rstrip("/")
     if expected_issuer and tok_iss and tok_iss != expected_issuer:
         raise HTTPException(

@@ -126,14 +126,16 @@ export default function App() {
               setUser(u);
               setAuthSyncError(null);
             }
-          } catch {
-            if (!cancelled) {
-              setUser(null);
-              setAuthSyncError(
-                "Unable to connect to your account right now. Please try again."
-              );
+            } catch (err) {
+              if (!cancelled) {
+                setUser(null);
+                const detail =
+                  err instanceof Error && err.message && !err.message.startsWith("Request failed")
+                    ? err.message
+                    : "Unable to connect to your account right now. Please try again.";
+                setAuthSyncError(detail);
+              }
             }
-          }
         } finally {
           if (!cancelled) setBooting(false);
         }

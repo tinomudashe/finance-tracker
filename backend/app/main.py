@@ -1,13 +1,20 @@
+import sys
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI, Query
-from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import text
+# Ensure `backend/` root is always on `sys.path` in serverless runtimes (e.g. Vercel `app/main.py`)
+_BACKEND_ROOT = str(Path(__file__).resolve().parents[1])
+if _BACKEND_ROOT not in sys.path:
+    sys.path.insert(0, _BACKEND_ROOT)
 
-from app.core.cache import store
-from app.core.config import settings
-from app.db.session import build_async_engine_config, create_async_engine, engine
-from app.routers import (
+from fastapi import FastAPI, Query  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+
+from app.core.cache import store  # noqa: E402
+from app.core.config import settings  # noqa: E402
+from app.db.session import engine, ensure_database_schema  # noqa: E402
+from app.routers import (  # noqa: E402
     accounts,
     auth,
     budgets,
@@ -23,95 +30,10 @@ from app.routers import (
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Ensure additive Clerk & Plaid schema exists using direct (unpooled) connection when available
-    ddl_engine = None
     try:
-        raw_ddl_url = (
-            settings.DATABASE_URL
-            if settings.DATABASE_URL.strip().startswith("sqlite")
-            else (settings.DATABASE_URL_UNPOOLED.strip() or settings.DATABASE_URL)
-        )
-        ddl_url, ddl_kwargs = build_async_engine_config(raw_ddl_url, force_null_pool=True)
-        ddl_engine = create_async_engine(ddl_url, **ddl_kwargs)
-        async with ddl_engine.begin() as conn:
-            if conn.dialect.name == "postgresql":
-                await conn.execute(
-                    text("ALTER TABLE users ADD COLUMN IF NOT EXISTS clerk_user_id VARCHAR(128)")
-                )
-                await conn.execute(
-                    text(
-                        "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_clerk_user_id ON users (clerk_user_id)"
-                    )
-                )
-                await conn.execute(
-                    text(
-                        """
-                        CREATE TABLE IF NOT EXISTS plaid_items (
-                            id UUID PRIMARY KEY,
-                            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                            item_id VARCHAR(128) NOT NULL UNIQUE,
-                            access_token_encrypted TEXT NOT NULL,
-                            institution_id VARCHAR(64),
-                            institution_name VARCHAR(120),
-                            sync_cursor TEXT,
-                            country_codes VARCHAR(120) NOT NULL DEFAULT 'PL,FR,DE,ES,NL,IE',
-                            status VARCHAR(24) NOT NULL DEFAULT 'active',
-                            last_synced_at TIMESTAMPTZ,
-                            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                        )
-                        """
-                    )
-                )
-                await conn.execute(
-                    text("CREATE INDEX IF NOT EXISTS idx_plaid_items_user ON plaid_items (user_id)")
-                )
-                await conn.execute(
-                    text(
-                        "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS plaid_item_id UUID REFERENCES plaid_items(id) ON DELETE SET NULL"
-                    )
-                )
-                await conn.execute(
-                    text("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS plaid_account_id VARCHAR(128)")
-                )
-                await conn.execute(
-                    text(
-                        "CREATE UNIQUE INDEX IF NOT EXISTS ix_accounts_plaid_account_id ON accounts (plaid_account_id)"
-                    )
-                )
-                await conn.execute(
-                    text("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS institution_name VARCHAR(120)")
-                )
-                await conn.execute(
-                    text("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS mask VARCHAR(16)")
-                )
-                await conn.execute(
-                    text(
-                        "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS plaid_transaction_id VARCHAR(128)"
-                    )
-                )
-                await conn.execute(
-                    text(
-                        "CREATE UNIQUE INDEX IF NOT EXISTS ix_transactions_plaid_transaction_id ON transactions (plaid_transaction_id)"
-                    )
-                )
-                await conn.execute(
-                    text("ALTER TABLE plaid_items ADD COLUMN IF NOT EXISTS institution_logo_url TEXT")
-                )
-                await conn.execute(
-                    text("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS institution_logo_url TEXT")
-                )
-                await conn.execute(
-                    text("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS merchant_name VARCHAR(120)")
-                )
-                await conn.execute(
-                    text("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS merchant_logo_url TEXT")
-                )
+        await ensure_database_schema()
     except Exception:
         pass
-    finally:
-        if ddl_engine is not None:
-            await ddl_engine.dispose()
     yield
 
 
@@ -119,7 +41,7 @@ app = FastAPI(
     title=settings.APP_NAME,
     version="1.0.0",
     description=(
-        "Self-hosted Personal Finance System REST API (FastAPI + PostgreSQL 16 + Redis 7 + Celery 5)."
+        "Personal Finance System REST API (FastAPI + Lakebase Postgres + Upstash Redis)."
     ),
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
@@ -145,14 +67,13 @@ async def health_check(deep: bool = Query(default=False)) -> dict[str, str]:
     if not deep:
         return out
 
-    # Live Lakebase Postgres check (`DATABASE_URL` pooled connection)
+    await ensure_database_schema()
     async with engine.connect() as conn:
         val = await conn.scalar(text("SELECT current_database()"))
         out["postgres"] = f"connected ({val})"
     if settings.NEON_BRANCH:
         out["neon_branch"] = settings.NEON_BRANCH
 
-    # Live Redis / Upstash check
     probe_key = "health:probe"
     await store.cache_set(probe_key, {"ok": True}, ttl=15)
     cached = await store.cache_get(probe_key)

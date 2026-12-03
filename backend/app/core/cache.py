@@ -19,14 +19,11 @@ class CacheAndSessionStore:
         self._fallback_kv: dict[str, tuple[str, float]] = {}
 
     def _has_upstash_rest(self) -> bool:
-        return bool(
-            settings.UPSTASH_REDIS_REST_URL.strip()
-            and settings.UPSTASH_REDIS_REST_TOKEN.strip()
-        )
+        return bool(settings.effective_upstash_url and settings.effective_upstash_token)
 
     async def _upstash_exec(self, command: list[Any]) -> Any:
-        url = settings.UPSTASH_REDIS_REST_URL.strip().rstrip("/")
-        token = settings.UPSTASH_REDIS_REST_TOKEN.strip()
+        url = settings.effective_upstash_url.rstrip("/")
+        token = settings.effective_upstash_token
         async with httpx.AsyncClient(timeout=2.5) as client:
             resp = await client.post(
                 url,

@@ -39,9 +39,17 @@ class Settings(BaseSettings):
     COOKIE_NAME: str = "ft_access_token"
     REFRESH_COOKIE_NAME: str = "ft_refresh_token"
 
-    CLERK_PUBLISHABLE_KEY: str = "pk_test_dGVuZGVyLXdhcnRob2ctNzYzNi5jbGVyay5hY2NvdW50cy5kZXYk"
+    CLERK_PUBLISHABLE_KEY: str = ""
+    VITE_CLERK_PUBLISHABLE_KEY: str = ""
+    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: str = ""
     CLERK_ISSUER: str = ""
     CLERK_JWKS_URL: str = ""
+
+    POSTGRES_URL: str = ""
+    POSTGRES_URL_NON_POOLING: str = ""
+    NEON_DATABASE_URL: str = ""
+    KV_REST_API_URL: str = ""
+    KV_REST_API_TOKEN: str = ""
 
     PLAID_CLIENT_ID: str = ""
     PLAID_SECRET: str = ""
@@ -67,6 +75,42 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> List[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def effective_database_url(self) -> str:
+        default_local = "postgresql+asyncpg://finance_user:finance_dev_pass@localhost:5432/finance_tracker"
+        if self.DATABASE_URL.strip() and self.DATABASE_URL.strip() != default_local:
+            return self.DATABASE_URL.strip()
+        for alt in (self.POSTGRES_URL, self.NEON_DATABASE_URL):
+            if alt.strip():
+                return alt.strip()
+        return self.DATABASE_URL.strip() or default_local
+
+    @property
+    def effective_unpooled_database_url(self) -> str:
+        for candidate in (self.DATABASE_URL_UNPOOLED, self.POSTGRES_URL_NON_POOLING):
+            if candidate.strip():
+                return candidate.strip()
+        return self.effective_database_url
+
+    @property
+    def effective_clerk_publishable_key(self) -> str:
+        for key in (
+            self.CLERK_PUBLISHABLE_KEY,
+            self.VITE_CLERK_PUBLISHABLE_KEY,
+            self.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
+        ):
+            if key.strip():
+                return key.strip()
+        return "pk_test_dGVuZGVyLXdhcnRob2ctNzYzNi5jbGVyay5hY2NvdW50cy5kZXYk"
+
+    @property
+    def effective_upstash_url(self) -> str:
+        return self.UPSTASH_REDIS_REST_URL.strip() or self.KV_REST_API_URL.strip()
+
+    @property
+    def effective_upstash_token(self) -> str:
+        return self.UPSTASH_REDIS_REST_TOKEN.strip() or self.KV_REST_API_TOKEN.strip()
 
 
 settings = Settings()

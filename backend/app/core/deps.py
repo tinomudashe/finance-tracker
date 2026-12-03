@@ -3,6 +3,7 @@ import uuid
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cache import store
@@ -73,11 +74,15 @@ async def _resolve_or_provision_clerk_user(
     if raw_email and "@" in raw_email:
         existing_by_email = await db.scalar(select(User).where(User.email == raw_email))
         if existing_by_email:
-            existing_by_email.clerk_user_id = clerk_uid
+            if existing_by_email.clerk_user_id != clerk_uid:
+                existing_by_email.clerk_user_id = clerk_uid
             if hinted_name and not existing_by_email.full_name:
                 existing_by_email.full_name = hinted_name
-            await db.commit()
-            await db.refresh(existing_by_email)
+            try:
+                await db.commit()
+                await db.refresh(existing_by_email)
+            except IntegrityError:
+                await db.rollback()
             return existing_by_email
 
     resolved_email = raw_email if ("@" in raw_email) else f"{clerk_uid}@clerk.financetrace.app"
@@ -105,24 +110,33 @@ async def _resolve_or_provision_clerk_user(
             "header_pattern": "topography",
         },
     )
-    db.add(new_user)
-    await db.flush()
+    try:
+        db.add(new_user)
+        await db.flush()
 
-    for cname, ctype, color, icon in _DEFAULT_STARTER_CATEGORIES:
-        db.add(
-            Category(
-                user_id=new_user.id,
-                name=cname,
-                type=ctype,
-                color=color,
-                icon=icon,
-                is_system=True,
+        for cname, ctype, color, icon in _DEFAULT_STARTER_CATEGORIES:
+            db.add(
+                Category(
+                    user_id=new_user.id,
+                    name=cname,
+                    type=ctype,
+                    color=color,
+                    icon=icon,
+                    is_system=True,
+                )
             )
-        )
 
-    await db.commit()
-    await db.refresh(new_user)
-    return new_user
+        await db.commit()
+        await db.refresh(new_user)
+        return new_user
+    except IntegrityError:
+        await db.rollback()
+        raced_user = await db.scalar(select(User).where(User.clerk_user_id == clerk_uid))
+        if not raced_user and "@" in resolved_email:
+            raced_user = await db.scalar(select(User).where(User.email == resolved_email))
+        if raced_user:
+            return raced_user
+        raise
 
 
 async def get_current_user(

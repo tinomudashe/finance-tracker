@@ -23,7 +23,7 @@ def _select_migration_raw_url() -> str:
     # connection (`DATABASE_URL_UNPOOLED`) for schema DDL per `neon-postgres` best practices.
     if settings.DATABASE_URL.strip().startswith("sqlite"):
         return settings.DATABASE_URL
-    return settings.DATABASE_URL_UNPOOLED.strip() or settings.DATABASE_URL
+    return settings.effective_unpooled_database_url
 
 
 def run_migrations_offline() -> None:
