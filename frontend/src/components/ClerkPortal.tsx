@@ -83,13 +83,16 @@ export function buildFinanceTraceClerkAppearance(isDark = false) {
       rootBox: "ft-cl-root",
       cardBox: "ft-cl-cardbox",
       card: "ft-cl-card",
+      main: "ft-cl-main",
       logoBox: "ft-cl-hidden",
       header: "ft-cl-header",
       headerTitle: "ft-cl-header-title",
       headerSubtitle: "ft-cl-header-sub",
       socialButtonsRoot: "ft-cl-social-root",
+      socialButtons: "ft-cl-social-grid",
       socialButtonsBlockButton: "ft-cl-social-btn",
       socialButtonsBlockButtonText: "ft-cl-social-btn-text",
+      lastAuthenticationStrategyBadge: "ft-cl-last-used-badge",
       dividerRow: "ft-cl-divider-row",
       dividerLine: "ft-cl-divider-line",
       dividerText: "ft-cl-divider-text",
@@ -219,6 +222,21 @@ function ClerkRuntimeSynchronizer({ children }: { children: React.ReactNode }) {
   return <ClerkBridgeContext.Provider value={value}>{children}</ClerkBridgeContext.Provider>;
 }
 
+const FINANCETRACE_CLERK_LOCALIZATION = {
+  signIn: {
+    start: {
+      title: "Sign in to FinanceTrace",
+      subtitle: "Continue with Google, Microsoft, or your email",
+    },
+  },
+  signUp: {
+    start: {
+      title: "Create your account",
+      subtitle: "Get started with Google, Microsoft, or your email",
+    },
+  },
+};
+
 export function FinanceTraceClerkProvider({ children }: { children: React.ReactNode }) {
   const isDark =
     typeof document !== "undefined" &&
@@ -226,9 +244,35 @@ export function FinanceTraceClerkProvider({ children }: { children: React.ReactN
   const appearance = useMemo(() => buildFinanceTraceClerkAppearance(isDark), [isDark]);
 
   return (
-    <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY} appearance={appearance}>
+    <ClerkProvider
+      publishableKey={CLERK_PUBLISHABLE_KEY}
+      appearance={appearance}
+      localization={FINANCETRACE_CLERK_LOCALIZATION}
+    >
       <ClerkRuntimeSynchronizer>{children}</ClerkRuntimeSynchronizer>
     </ClerkProvider>
+  );
+}
+
+function ClerkMountPlaceholder({ mode }: { mode: "login" | "register" }) {
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        width: "100%",
+        minHeight: mode === "login" ? 320 : 390,
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+        paddingTop: 6,
+      }}
+    >
+      <div className="mp-skeleton" style={{ height: 46, width: "100%" }} />
+      <div className="mp-skeleton" style={{ height: 46, width: "100%" }} />
+      <div className="mp-skeleton" style={{ height: 46, width: "100%", marginTop: 18 }} />
+      {mode === "register" && <div className="mp-skeleton" style={{ height: 46, width: "100%" }} />}
+      <div className="mp-skeleton" style={{ height: 46, width: "100%", marginTop: 6 }} />
+    </div>
   );
 }
 
@@ -245,9 +289,19 @@ export function ClerkPortalEmbed({
     <Show when="signed-out">
       <div className="ft-clerk-embed-wrap">
         {mode === "login" ? (
-          <SignIn routing="hash" fallbackRedirectUrl="/" appearance={appearance} />
+          <SignIn
+            routing="hash"
+            fallbackRedirectUrl="/"
+            appearance={appearance}
+            fallback={<ClerkMountPlaceholder mode="login" />}
+          />
         ) : (
-          <SignUp routing="hash" fallbackRedirectUrl="/" appearance={appearance} />
+          <SignUp
+            routing="hash"
+            fallbackRedirectUrl="/"
+            appearance={appearance}
+            fallback={<ClerkMountPlaceholder mode="register" />}
+          />
         )}
       </div>
     </Show>

@@ -121,3 +121,54 @@ async def test_clerk_rs256_jwt_provisions_user_and_starter_categories(client: As
     )
     assert cats_resp.status_code == 200
     assert len(cats_resp.json()) >= 10
+
+    # Verify Clerk RS256 Bearer token can generate & download both PDF and Excel reports
+    gen_resp = await client.post(
+        "/api/reports/generate",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "title": "Clerk Vault Summary",
+            "report_type": "custom",
+            "period_start": "2026-05-01",
+            "period_end": "2026-05-31",
+        },
+    )
+    assert gen_resp.status_code == 201
+    rep_id = gen_resp.json()["id"]
+
+    pdf_dl = await client.get(
+        f"/api/reports/{rep_id}/download",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert pdf_dl.status_code == 200
+    assert pdf_dl.content.startswith(b"%PDF")
+
+    xlsx_dl = await client.get(
+        "/api/reports/export.xlsx?start_date=2026-05-01&end_date=2026-05-31",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert xlsx_dl.status_code == 200
+    assert len(xlsx_dl.content) > 100
+
+    # Verify all 6 architectural card header pattern modes render valid bespoke PDFs
+    for pat in ("topography", "guilloche", "dot-matrix", "blueprint", "vault-diagonal", "isometric"):
+        await client.patch(
+            "/api/users/me",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "preferences": {
+                    "theme": "light",
+                    "language": "en",
+                    "currency": "GBP",
+                    "header_pattern": pat,
+                    "font_preset": "fintech",
+                }
+            },
+        )
+        pat_pdf = await client.get(
+            f"/api/reports/{rep_id}/download",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert pat_pdf.status_code == 200
+        assert pat_pdf.content.startswith(b"%PDF")
+        assert b"FinanceTrace" in pat_pdf.content or len(pat_pdf.content) > 1500

@@ -498,7 +498,8 @@ describe("Motion.dev Patterns, Base UI Controls & Views", () => {
     expect(hasAccessToken()).toBe(false);
 
     // Verify client-ready Bank & Merchant Brand Logos (Uber, KFC, ING, Revolut) & AccountsView
-    expect(EU_PLAID_COUNTRIES.some((c) => c.code === "PL" && c.label === "Poland")).toBe(true);
+    expect(EU_PLAID_COUNTRIES.some((c) => c.code === "PL")).toBe(false);
+    expect(EU_PLAID_COUNTRIES.some((c) => c.code === "IE" && c.label === "Ireland")).toBe(true);
     expect(EU_PLAID_COUNTRIES.some((c) => c.code === "FR" && c.label === "France")).toBe(true);
     expect(resolveMerchantBrand("Uber — Airport Ride")?.id).toBe("uber");
     expect(resolveMerchantBrand("Uber Eats — Dinner")?.id).toBe("ubereats");

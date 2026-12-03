@@ -187,6 +187,45 @@ export default function App() {
     }
   }, [user, refreshWorkspace]);
 
+  // Live bank activity: periodically pull dynamic transactions and toast fresh notifications
+  const seenNotifIds = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (seenNotifIds.current === null && notifications.length >= 0 && summary) {
+      seenNotifIds.current = new Set(notifications.map((n) => n.id));
+    }
+  }, [notifications, summary]);
+
+  const hasLinkedBank = accounts.some((a) => Boolean(a.is_plaid_linked));
+  useEffect(() => {
+    if (!user || !hasLinkedBank) return;
+    let stopped = false;
+    const tick = async () => {
+      if (stopped || document.hidden) return;
+      try {
+        await api.syncAllPlaidItems();
+        const notifs = await api.getNotifications();
+        const seen = seenNotifIds.current ?? new Set<string>();
+        const fresh = notifs.filter(
+          (n) => n.id.startsWith("plaid-") && !seen.has(n.id)
+        );
+        if (fresh.length > 0 && !stopped) {
+          fresh.forEach((n) => seen.add(n.id));
+          seenNotifIds.current = seen;
+          await refreshWorkspace();
+          const top = fresh[0];
+          showToast(`${top.title} — ${top.body}`);
+        }
+      } catch {
+        /* background refresh is best-effort */
+      }
+    };
+    const timer = window.setInterval(tick, 45000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [user, hasLinkedBank, refreshWorkspace, showToast]);
+
   const go = (r: RouteId) => {
     setRoute(r);
     localStorage.setItem("ft_route", r);
@@ -389,6 +428,7 @@ export default function App() {
                         currency={currency}
                         wallpaperCss={wallpaperCss}
                         toast={showToast}
+                        onError={showErrorToast}
                       />
                     )}
                     {route === "settings" && (

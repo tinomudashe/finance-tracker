@@ -1644,6 +1644,7 @@ button {
   font-weight: 700;
   color: var(--ink);
   outline: none;
+  transition: color 0.22s ease;
 }
 .bui-seg__tab.active {
   color: #ffffff;
@@ -2241,9 +2242,16 @@ button {
   width: 100%;
   display: flex;
   justify-content: center;
+  overflow: visible;
 }
 
-/* Strip Clerk's outer shadow/box wrapper so it integrates natively into .auth-card */
+.ft-auth-smooth-height {
+  overflow: visible;
+  transition: height 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: height;
+}
+
+/* Strip Clerk's outer shadow/box wrapper and prevent clipping on "Last used" pills */
 .ft-cl-root,
 .ft-cl-cardbox {
   width: 100% !important;
@@ -2251,8 +2259,10 @@ button {
   box-shadow: none !important;
   border: none !important;
   background: transparent !important;
+  overflow: visible !important;
 }
-.ft-cl-card {
+.ft-cl-card,
+.ft-cl-main {
   width: 100% !important;
   max-width: 100% !important;
   padding: 0 !important;
@@ -2261,6 +2271,7 @@ button {
   border: none !important;
   background: transparent !important;
   gap: 16px !important;
+  overflow: visible !important;
 }
 .ft-cl-hidden {
   display: none !important;
@@ -2282,17 +2293,22 @@ button {
   color: var(--ink-2) !important;
 }
 
-/* Google & Microsoft Social Buttons — Crisp 1.5px Ink Outline, Zero Shadow */
-.ft-cl-social-root {
-  gap: 10px !important;
+/* Google & Microsoft Social Buttons — Crisp 1.5px Ink Outline, Zero Shadow, Unclipped Badge */
+.ft-cl-social-root,
+.ft-cl-social-grid {
+  gap: 12px !important;
+  overflow: visible !important;
+  padding-top: 6px !important;
 }
 .ft-cl-social-btn {
+  position: relative !important;
   height: 46px !important;
   border-radius: var(--r-sm) !important;
   border: 1.5px solid var(--border-ink) !important;
   background: var(--surface) !important;
   color: var(--ink) !important;
   box-shadow: none !important;
+  overflow: visible !important;
   transition: border-color 0.15s ease, background-color 0.15s ease !important;
 }
 .ft-cl-social-btn:hover {
@@ -2304,6 +2320,27 @@ button {
   font-size: 14px !important;
   font-weight: 700 !important;
   color: var(--ink) !important;
+}
+.ft-cl-last-used-badge,
+.cl-lastAuthenticationStrategyBadge {
+  position: absolute !important;
+  top: -10px !important;
+  right: 12px !important;
+  left: auto !important;
+  transform: none !important;
+  padding: 2px 9px !important;
+  border-radius: 999px !important;
+  background: var(--blue-600) !important;
+  color: #ffffff !important;
+  border: 1.5px solid var(--border-ink) !important;
+  font-family: var(--font-display) !important;
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.02em !important;
+  line-height: 1.3 !important;
+  white-space: nowrap !important;
+  box-shadow: none !important;
+  z-index: 5 !important;
 }
 
 .ft-cl-divider-line {
@@ -2448,40 +2485,44 @@ button {
 
 
 /* ============================================================
-   Bank Institution & Merchant Expense Brand Badges
-   Crisp #FFFFFF Logo Well · 1px Architectural Border · Zero Shadows
+   Bank Institution & Merchant Expense Brand Logos
+   Unboxed Full-Bleed Logos · Zero Outline · Zero Shadows
    ============================================================ */
 .brand-badge {
-  border-radius: 9px;
-  border: 1px solid var(--border);
-  background: #ffffff;
+  border-radius: 7px;
+  border: none;
+  outline: none;
+  background: transparent;
   display: inline-grid;
   place-items: center;
   overflow: hidden;
   flex-shrink: 0;
+  padding: 0;
   box-shadow: none;
 }
 .brand-badge img {
-  width: 72%;
-  height: 72%;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   display: block;
-  border-radius: 4px;
+  border-radius: 7px;
+  border: none;
 }
 .brand-badge--monogram {
   background: var(--black-950);
-  border-color: var(--border-ink);
+  border: none;
   color: #ffffff;
   font-family: var(--font-display);
   font-weight: 800;
   letter-spacing: -0.02em;
 }
 .brand-badge--icon {
-  background: var(--surface-2);
+  background: transparent;
+  border: none;
   color: var(--ink);
 }
 .brand-badge--blue {
-  background: var(--blue-600);
-  border-color: var(--blue-600);
-  color: #ffffff;
+  background: transparent;
+  border: none;
+  color: var(--blue-600);
 }

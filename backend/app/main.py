@@ -1,11 +1,12 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
+from app.core.cache import store
 from app.core.config import settings
-from app.db.session import engine
+from app.db.session import build_async_engine_config, create_async_engine, engine
 from app.routers import (
     accounts,
     auth,
@@ -22,9 +23,17 @@ from app.routers import (
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Ensure additive Clerk & Plaid schema exists when hot-reloading an already-running dev DB
+    # Ensure additive Clerk & Plaid schema exists using direct (unpooled) connection when available
+    ddl_engine = None
     try:
-        async with engine.begin() as conn:
+        raw_ddl_url = (
+            settings.DATABASE_URL
+            if settings.DATABASE_URL.strip().startswith("sqlite")
+            else (settings.DATABASE_URL_UNPOOLED.strip() or settings.DATABASE_URL)
+        )
+        ddl_url, ddl_kwargs = build_async_engine_config(raw_ddl_url, force_null_pool=True)
+        ddl_engine = create_async_engine(ddl_url, **ddl_kwargs)
+        async with ddl_engine.begin() as conn:
             if conn.dialect.name == "postgresql":
                 await conn.execute(
                     text("ALTER TABLE users ADD COLUMN IF NOT EXISTS clerk_user_id VARCHAR(128)")
@@ -100,6 +109,9 @@ async def lifespan(_app: FastAPI):
                 )
     except Exception:
         pass
+    finally:
+        if ddl_engine is not None:
+            await ddl_engine.dispose()
     yield
 
 
@@ -124,8 +136,28 @@ app.add_middleware(
 
 
 @app.get("/api/health", tags=["health"])
-async def health_check() -> dict[str, str]:
-    return {"status": "healthy", "service": "financetrace-api", "version": "1.0.0"}
+async def health_check(deep: bool = Query(default=False)) -> dict[str, str]:
+    out: dict[str, str] = {
+        "status": "healthy",
+        "service": "financetrace-api",
+        "version": "1.0.0",
+    }
+    if not deep:
+        return out
+
+    # Live Lakebase Postgres check (`DATABASE_URL` pooled connection)
+    async with engine.connect() as conn:
+        val = await conn.scalar(text("SELECT current_database()"))
+        out["postgres"] = f"connected ({val})"
+    if settings.NEON_BRANCH:
+        out["neon_branch"] = settings.NEON_BRANCH
+
+    # Live Redis / Upstash check
+    probe_key = "health:probe"
+    await store.cache_set(probe_key, {"ok": True}, ttl=15)
+    cached = await store.cache_get(probe_key)
+    out["redis"] = "connected" if cached and cached.get("ok") else "degraded"
+    return out
 
 
 app.include_router(auth.router, prefix="/api")

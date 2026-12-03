@@ -405,6 +405,7 @@ class PlaidLinkTokenResponse(BaseModel):
     expiration: Optional[str] = None
     environment: str
     country_codes: list[str]
+    oauth_redirect_missing: bool = False
 
 
 class PlaidExchangeRequest(BaseModel):
@@ -416,7 +417,8 @@ class PlaidExchangeRequest(BaseModel):
 
 class PlaidSandboxConnectRequest(BaseModel):
     institution_id: str = Field(default="ins_109508", max_length=64)
-    institution_name: str = Field(default="First Platypus Bank (Sandbox)", max_length=120)
+    institution_name: str = Field(default="First Platypus Bank", max_length=120)
+    dynamic_transactions: bool = True
 
 
 class PlaidSyncResponse(BaseModel):

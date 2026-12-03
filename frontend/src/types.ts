@@ -96,6 +96,7 @@ export interface PlaidLinkTokenResponse {
   expiration?: string | null;
   environment: string;
   country_codes: string[];
+  oauth_redirect_missing?: boolean;
 }
 
 export interface PlaidSyncResponse {

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { PlaidStatusResponse } from "../types";
+import { BaseSelect } from "./BaseControls";
 import { BankLogo } from "./BrandLogos";
 import { Icon } from "./Icons";
 import { Modal } from "./Shell";
@@ -16,16 +17,24 @@ interface PlaidLinkOnSuccessMetadata {
 }
 
 interface PlaidLinkExitError {
+  error_type?: string;
   error_code?: string;
   error_message?: string;
   display_message?: string | null;
 }
 
+interface PlaidLinkExitMetadata {
+  status?: string | null;
+  link_session_id?: string;
+  request_id?: string;
+}
+
 interface PlaidLinkConfig {
   token: string;
   receivedRedirectUri?: string;
+  onLoad?: () => void;
   onSuccess: (publicToken: string, metadata: PlaidLinkOnSuccessMetadata) => void;
-  onExit?: (err: PlaidLinkExitError | null) => void;
+  onExit?: (err: PlaidLinkExitError | null, metadata?: PlaidLinkExitMetadata) => void;
 }
 
 interface PlaidHandler {
@@ -47,7 +56,7 @@ const OAUTH_LINK_TOKEN_KEY = "ft_plaid_oauth_link_token";
 const OAUTH_COUNTRIES_KEY = "ft_plaid_oauth_countries";
 
 export const EU_PLAID_COUNTRIES: { code: string; label: string }[] = [
-  { code: "PL", label: "Poland" },
+  { code: "US", label: "United States" },
   { code: "FR", label: "France" },
   { code: "DE", label: "Germany" },
   { code: "ES", label: "Spain" },
@@ -59,6 +68,37 @@ export const EU_PLAID_COUNTRIES: { code: string; label: string }[] = [
   { code: "PT", label: "Portugal" },
   { code: "GB", label: "United Kingdom" },
 ];
+
+function formatPlaidExitError(err: PlaidLinkExitError | null | undefined): string | null {
+  if (!err) return null;
+  if (err.display_message) return err.display_message;
+
+  const combined = `${err.error_code || ""} ${err.error_message || ""}`.toLowerCase();
+  if (!combined.trim()) return null;
+
+  if (combined.includes("redirect") || combined.includes("oauth")) {
+    return (
+      "European bank sign-in requires http://localhost:3000/ to be added under Allowed Redirect URIs " +
+      "in your Plaid Dashboard (Developers -> API), or click Connect Sample Bank below."
+    );
+  }
+  if (combined.includes("transparency") || combined.includes("use case") || combined.includes("compliance")) {
+    return (
+      "Please save a Link Use Case in your Plaid Dashboard (Customize -> Link -> Data Transparency), " +
+      "or click Connect Sample Bank below."
+    );
+  }
+  if (err.error_message) {
+    return (
+      `${err.error_message} — Check that http://localhost:3000/ is listed under Allowed Redirect URIs ` +
+      "and a Use Case is saved under Customize -> Link -> Data Transparency in your Plaid Dashboard."
+    );
+  }
+  return (
+    "Unable to open bank selection right now. Ensure http://localhost:3000/ is added under Allowed Redirect URIs " +
+    "and a Use Case is saved under Customize -> Link -> Data Transparency in your Plaid Dashboard, or click Connect Sample Bank."
+  );
+}
 
 let plaidScriptPromise: Promise<void> | null = null;
 
@@ -136,6 +176,11 @@ export function PlaidOAuthRedirectHandler({
         const handler = window.Plaid.create({
           token: storedToken,
           receivedRedirectUri: redirectHref,
+          onLoad: () => {
+            if (!cancelled) {
+              handler.open();
+            }
+          },
           onSuccess: async (publicToken, metadata) => {
             sessionStorage.removeItem(OAUTH_LINK_TOKEN_KEY);
             sessionStorage.removeItem(OAUTH_COUNTRIES_KEY);
@@ -159,12 +204,12 @@ export function PlaidOAuthRedirectHandler({
             sessionStorage.removeItem(OAUTH_LINK_TOKEN_KEY);
             sessionStorage.removeItem(OAUTH_COUNTRIES_KEY);
             cleanOAuthQueryParam();
-            if (err?.display_message) {
-              onError(err.display_message);
+            const msg = formatPlaidExitError(err);
+            if (msg) {
+              onError(msg);
             }
           },
         });
-        handler.open();
       } catch (err) {
         onError(err instanceof Error ? err.message : "Unable to complete bank sign-in.");
       }
@@ -185,6 +230,81 @@ function cleanOAuthQueryParam() {
   window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
 }
 
+/**
+ * Official Plaid Quickstart `usePlaidLink` hook pattern:
+ * Pre-initializes `window.Plaid.create({ token, onLoad })` ahead of user click so the Link
+ * iframe finishes loading (`ready === true`) and `open()` runs synchronously inside the click
+ * gesture without popup-blocker or iframe-initialization races.
+ */
+function usePlaidLink({
+  token,
+  onSuccess,
+  onExit,
+}: {
+  token: string | null;
+  onSuccess: (publicToken: string, metadata: PlaidLinkOnSuccessMetadata) => void;
+  onExit: (err: PlaidLinkExitError | null, metadata?: PlaidLinkExitMetadata) => void;
+}) {
+  const [ready, setReady] = useState(false);
+  const [scriptError, setScriptError] = useState<string | null>(null);
+  const handlerRef = useRef<PlaidHandler | null>(null);
+  const callbacksRef = useRef({ onSuccess, onExit });
+  callbacksRef.current = { onSuccess, onExit };
+
+  useEffect(() => {
+    setReady(false);
+    if (!token) {
+      return;
+    }
+
+    let cancelled = false;
+    let instance: PlaidHandler | null = null;
+
+    (async () => {
+      try {
+        await loadPlaidLinkScript();
+        if (cancelled || !window.Plaid) return;
+
+        instance = window.Plaid.create({
+          token,
+          onLoad: () => {
+            if (!cancelled) {
+              setReady(true);
+            }
+          },
+          onSuccess: (pubToken, meta) => callbacksRef.current.onSuccess(pubToken, meta),
+          onExit: (err, meta) => callbacksRef.current.onExit(err, meta),
+        });
+        handlerRef.current = instance;
+      } catch (err) {
+        if (!cancelled) {
+          setScriptError(
+            err instanceof Error ? err.message : "Unable to load bank connection window."
+          );
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      handlerRef.current = null;
+      try {
+        instance?.destroy?.();
+      } catch {
+        // Ignore teardown errors on already-closed Link instances
+      }
+    };
+  }, [token]);
+
+  const open = useCallback(() => {
+    if (handlerRef.current) {
+      handlerRef.current.open();
+    }
+  }, []);
+
+  return { open, ready, scriptError };
+}
+
 export function PlaidConnectModal({
   onClose,
   onSynced,
@@ -199,15 +319,14 @@ export function PlaidConnectModal({
   const [status, setStatus] = useState<PlaidStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [selectedCountries, setSelectedCountries] = useState<string[]>([
-    "PL",
-    "FR",
-    "DE",
-    "ES",
-    "NL",
-    "IE",
-  ]);
+  const [sampleBusy, setSampleBusy] = useState(false);
+  const [linkToken, setLinkToken] = useState<string | null>(null);
+  const [loadingToken, setLoadingToken] = useState(false);
+  const [linkTokenSeed, setLinkTokenSeed] = useState(0);
+  const [linkOverlayOpen, setLinkOverlayOpen] = useState(false);
+  const [selectedCountries, setSelectedCountries] = useState<string[]>(["US"]);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [infoNote, setInfoNote] = useState<string | null>(null);
 
   const loadStatus = useCallback(async () => {
     setLoadingStatus(true);
@@ -215,9 +334,6 @@ export function PlaidConnectModal({
     try {
       const s = await api.getPlaidStatus();
       setStatus(s);
-      if (s.country_codes?.length) {
-        setSelectedCountries(s.country_codes);
-      }
     } catch {
       setLocalError("Unable to reach bank connection service right now.");
     } finally {
@@ -229,71 +345,128 @@ export function PlaidConnectModal({
     void loadStatus();
   }, [loadStatus]);
 
-  const toggleCountry = (code: string) => {
-    setSelectedCountries((prev) => {
-      if (prev.includes(code)) {
-        return prev.length > 1 ? prev.filter((c) => c !== code) : prev;
+  const countriesKey = selectedCountries.join(",");
+
+  // Step 1 of Plaid Quickstart: Pre-generate `link_token` whenever country selection settles
+  useEffect(() => {
+    if (!status?.configured) return;
+
+    let cancelled = false;
+    setLinkToken(null);
+    setLoadingToken(true);
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const codes = countriesKey ? countriesKey.split(",") : ["US"];
+        const res = await api.createPlaidLinkToken({
+          country_codes: codes,
+          language,
+        });
+        if (!cancelled) {
+          setLinkToken(res.link_token);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setLocalError(
+            err instanceof Error ? err.message : "Unable to prepare secure bank connection."
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingToken(false);
+        }
       }
-      return [...prev, code];
-    });
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [status?.configured, countriesKey, language, linkTokenSeed]);
+
+  // Step 2 of Plaid Quickstart: Initialize `usePlaidLink` and wait for `ready` (`onLoad`)
+  const { open: openPlaidLink, ready: linkReady, scriptError } = usePlaidLink({
+    token: linkToken,
+    onSuccess: async (publicToken, metadata) => {
+      setLinkOverlayOpen(false);
+      setBusy(true);
+      sessionStorage.removeItem(OAUTH_LINK_TOKEN_KEY);
+      sessionStorage.removeItem(OAUTH_COUNTRIES_KEY);
+      try {
+        const syncRes = await api.exchangePlaidPublicToken({
+          public_token: publicToken,
+          institution_id: metadata.institution?.institution_id || null,
+          institution_name: metadata.institution?.name || null,
+          country_codes: selectedCountries,
+        });
+        await loadStatus();
+        onSynced(
+          syncRes.status_note ||
+            `Connected ${syncRes.item.institution_name || "bank"} · ${syncRes.accounts_linked} accounts synced`
+        );
+        onClose();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Unable to connect bank account.";
+        setLocalError(msg);
+        onError(msg);
+      } finally {
+        setBusy(false);
+      }
+    },
+    onExit: (err) => {
+      setLinkOverlayOpen(false);
+      setBusy(false);
+      const msg = formatPlaidExitError(err);
+      if (msg) {
+        setLocalError(msg);
+      }
+      // Refresh link_token for a clean subsequent attempt
+      setLinkTokenSeed((s) => s + 1);
+    },
+  });
+
+  useEffect(() => {
+    if (scriptError) {
+      setLocalError(scriptError);
+    }
+  }, [scriptError]);
+
+  const selectCountry = (code: string) => {
+    setLocalError(null);
+    setInfoNote(null);
+    setSelectedCountries([code]);
   };
 
-  const handleLaunchBankLink = async () => {
-    setBusy(true);
+  // Step 3 of Plaid Quickstart: Synchronously invoke `open()` inside user click gesture
+  const handleLaunchBankLink = () => {
+    if (!linkToken || !linkReady) return;
     setLocalError(null);
+    sessionStorage.setItem(OAUTH_LINK_TOKEN_KEY, linkToken);
+    sessionStorage.setItem(OAUTH_COUNTRIES_KEY, countriesKey);
+    setLinkOverlayOpen(true);
+    openPlaidLink();
+  };
+
+  const handleSampleBankConnect = async () => {
+    setSampleBusy(true);
+    setLocalError(null);
+    setInfoNote(null);
     try {
-      await loadPlaidLinkScript();
-      if (!window.Plaid) {
-        throw new Error("Bank connection window could not open in this browser.");
-      }
-
-      const tokenRes = await api.createPlaidLinkToken({
-        country_codes: selectedCountries,
-        language,
+      const syncRes = await api.plaidSandboxQuickConnect({
+        institution_id: "ins_109508",
+        institution_name: "First Platypus Bank",
       });
-
-      sessionStorage.setItem(OAUTH_LINK_TOKEN_KEY, tokenRes.link_token);
-      sessionStorage.setItem(OAUTH_COUNTRIES_KEY, selectedCountries.join(","));
-
-      const handler = window.Plaid.create({
-        token: tokenRes.link_token,
-        onSuccess: async (publicToken, metadata) => {
-          setBusy(true);
-          sessionStorage.removeItem(OAUTH_LINK_TOKEN_KEY);
-          sessionStorage.removeItem(OAUTH_COUNTRIES_KEY);
-          try {
-            const syncRes = await api.exchangePlaidPublicToken({
-              public_token: publicToken,
-              institution_id: metadata.institution?.institution_id || null,
-              institution_name: metadata.institution?.name || null,
-              country_codes: selectedCountries,
-            });
-            await loadStatus();
-            onSynced(
-              syncRes.status_note ||
-                `Connected ${syncRes.item.institution_name || "bank"} · ${syncRes.accounts_linked} accounts synced`
-            );
-            onClose();
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : "Unable to connect bank account.";
-            setLocalError(msg);
-            onError(msg);
-          } finally {
-            setBusy(false);
-          }
-        },
-        onExit: (err) => {
-          setBusy(false);
-          if (err?.display_message) {
-            setLocalError(err.display_message);
-          }
-        },
-      });
-
-      handler.open();
+      await loadStatus();
+      onSynced(
+        syncRes.status_note ||
+          `Connected ${syncRes.item.institution_name || "Sample Bank"} · ${syncRes.accounts_linked} accounts & ${syncRes.transactions_added} transactions synced`
+      );
+      onClose();
     } catch (err) {
-      setBusy(false);
-      setLocalError(err instanceof Error ? err.message : "Unable to start bank connection.");
+      const msg = err instanceof Error ? err.message : "Unable to connect sample bank.";
+      setLocalError(msg);
+    } finally {
+      setSampleBusy(false);
     }
   };
 
@@ -328,10 +501,29 @@ export function PlaidConnectModal({
     }
   };
 
+  if (linkOverlayOpen) {
+    return null;
+  }
+
   return (
     <Modal title="Connect Your Bank" onClose={onClose} width={580}>
       <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
         {localError && <div className="error-banner">{localError}</div>}
+        {infoNote && !localError && (
+          <div
+            style={{
+              padding: "11px 14px",
+              borderRadius: "var(--r-sm)",
+              border: "1.5px solid var(--blue-600)",
+              background: "var(--surface-2)",
+              fontSize: 13,
+              lineHeight: 1.45,
+              color: "var(--ink)",
+            }}
+          >
+            {infoNote}
+          </div>
+        )}
 
         {loadingStatus ? (
           <div className="muted" style={{ padding: "18px 0", textAlign: "center" }}>
@@ -360,7 +552,7 @@ export function PlaidConnectModal({
         ) : (
           <>
             <div className="muted" style={{ fontSize: 13.5, lineHeight: 1.5 }}>
-              Select your banking country below to securely link your accounts and keep balances
+              Choose your banking country to securely link your accounts and keep balances
               and everyday expenses updated automatically.
             </div>
 
@@ -368,34 +560,39 @@ export function PlaidConnectModal({
               <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 8 }}>
                 Select Country
               </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                {EU_PLAID_COUNTRIES.map((c) => {
-                  const active = selectedCountries.includes(c.code);
-                  return (
-                    <button
-                      key={c.code}
-                      type="button"
-                      onClick={() => toggleCountry(c.code)}
-                      className={"btn btn--sm " + (active ? "btn--primary" : "btn--ghost")}
-                      style={{ height: 34, padding: "0 13px", fontSize: 13 }}
-                    >
-                      {c.label}
-                    </button>
-                  );
-                })}
-              </div>
+              <BaseSelect
+                ariaLabel="Banking country"
+                value={selectedCountries[0] || "US"}
+                onValueChange={selectCountry}
+                options={EU_PLAID_COUNTRIES.map((c) => ({ value: c.code, label: c.label }))}
+              />
             </div>
 
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", paddingTop: 4 }}>
               <button
                 type="button"
                 className="btn btn--primary"
-                disabled={busy}
+                disabled={busy || sampleBusy || loadingToken || !linkReady}
                 onClick={handleLaunchBankLink}
               >
                 <Icon name="building" />{" "}
-                {busy ? "Opening bank window…" : "Continue to Bank Selection"}
+                {busy
+                  ? "Syncing bank…"
+                  : loadingToken || !linkReady
+                  ? "Preparing bank window…"
+                  : "Continue to Bank Selection"}
               </button>
+              {status.environment === "sandbox" && (
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  disabled={busy || sampleBusy}
+                  onClick={handleSampleBankConnect}
+                >
+                  <Icon name="wallet" />{" "}
+                  {sampleBusy ? "Connecting live demo…" : "Dynamic Transactions Demo"}
+                </button>
+              )}
             </div>
           </>
         )}

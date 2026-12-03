@@ -33,9 +33,14 @@ services:
       - .env.example
       - path: .env
         required: false
+      - path: .env.local
+        required: false
+      - path: frontend/.env.local
+        required: false
     environment:
-      DATABASE_URL: postgresql+asyncpg://finance_user:finance_dev_pass@postgres:5432/finance_tracker
-      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://finance_user:finance_dev_pass@postgres:5432/finance_tracker}
+      DATABASE_URL_UNPOOLED: ${DATABASE_URL_UNPOOLED:-}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       APP_ENV: development
       PYTHONPATH: /app
       CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY:-pk_test_dGVuZGVyLXdhcnRob2ctNzYzNi5jbGVyay5hY2NvdW50cy5kZXYk}
@@ -57,9 +62,16 @@ services:
       target: dev
     env_file:
       - .env.example
+      - path: .env
+        required: false
+      - path: .env.local
+        required: false
+      - path: frontend/.env.local
+        required: false
     environment:
-      DATABASE_URL: postgresql+asyncpg://finance_user:finance_dev_pass@postgres:5432/finance_tracker
-      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://finance_user:finance_dev_pass@postgres:5432/finance_tracker}
+      DATABASE_URL_UNPOOLED: ${DATABASE_URL_UNPOOLED:-}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - ./backend:/app
     depends_on:

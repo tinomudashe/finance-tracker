@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -23,6 +24,7 @@ except Exception:  # pragma: no cover
     _HAS_FERNET = False
 
 TWO_PLACES = Decimal("0.01")
+DYNAMIC_POLL_DELAY_SECONDS = 1.1
 
 PLAID_ENVIRONMENTS: dict[str, str] = {
     "sandbox": "https://sandbox.plaid.com",
@@ -70,6 +72,32 @@ def get_plaid_base_url() -> str:
     return PLAID_ENVIRONMENTS[get_plaid_environment()]
 
 
+NON_OAUTH_COUNTRIES = {"US", "CA"}
+
+
+def normalize_redirect_uri(raw: str | None) -> str:
+    """Normalize malformed scheme-relative or bare localhost redirect URIs."""
+    val = (raw or "").strip()
+    if not val:
+        return ""
+    if val.startswith("//"):
+        scheme = "http:" if ("localhost" in val or "127.0.0.1" in val) else "https:"
+        return f"{scheme}{val}"
+    if val.startswith(("localhost:", "127.0.0.1:")):
+        return f"http://{val}"
+    return val
+
+
+def parse_plaid_products(raw: str | list[str] | None = None) -> list[str]:
+    if isinstance(raw, list):
+        prods = [p.strip().lower() for p in raw if p and p.strip()]
+    elif isinstance(raw, str) and raw.strip():
+        prods = [p.strip().lower() for p in raw.split(",") if p.strip()]
+    else:
+        prods = [p.strip().lower() for p in settings.PLAID_PRODUCTS.split(",") if p.strip()]
+    return prods or ["transactions"]
+
+
 def parse_country_codes(raw: str | list[str] | None = None) -> list[str]:
     if isinstance(raw, list):
         codes = [c.strip().upper() for c in raw if c and len(c.strip()) == 2]
@@ -81,7 +109,8 @@ def parse_country_codes(raw: str | list[str] | None = None) -> list[str]:
             for c in settings.PLAID_COUNTRY_CODES.split(",")
             if len(c.strip()) == 2
         ]
-    return codes or ["PL", "FR", "DE", "ES", "NL", "IE"]
+    filtered = [c for c in codes if c != "PL"]
+    return filtered or ["US", "IE", "GB", "FR", "DE", "ES", "NL"]
 
 
 def _derive_key_bytes() -> bytes:
@@ -174,31 +203,67 @@ async def create_plaid_link_token(
     country_codes: list[str] | None = None,
     language: str | None = None,
 ) -> dict[str, Any]:
+    """
+    Create a Plaid Link token following the official Plaid Quickstart specification
+    (https://plaid.com/docs/quickstart/):
+      - `products`: parsed from `PLAID_PRODUCTS` (default `["transactions"]`)
+      - `country_codes`: parsed from request or `PLAID_COUNTRY_CODES`
+      - `redirect_uri`: omitted when blank (standard Quickstart Sandbox flow uses popup OAuth
+        without requiring redirect URI registration); if set and not yet allowlisted in Plaid
+        Dashboard, falls back cleanly without `redirect_uri` in Sandbox while preserving `codes`.
+    """
     codes = parse_country_codes(country_codes)
+    products = parse_plaid_products()
     pref_lang = (language or (user.preferences or {}).get("language") or "en").lower()
     resolved_lang = pref_lang if pref_lang in SUPPORTED_PLAID_LANGUAGES else "en"
+    env = get_plaid_environment()
 
     payload: dict[str, Any] = {
-        "client_name": "FinanceTrace",
-        "language": resolved_lang,
-        "country_codes": codes,
         "user": {"client_user_id": str(user.id)},
-        "products": ["transactions"],
-        "transactions": {"days_requested": 90},
+        "client_name": "FinanceTrace",
+        "products": products,
+        "country_codes": codes,
+        "language": resolved_lang,
     }
-    if settings.PLAID_REDIRECT_URI.strip():
-        payload["redirect_uri"] = settings.PLAID_REDIRECT_URI.strip()
+    norm_redirect = normalize_redirect_uri(settings.PLAID_REDIRECT_URI)
+    if norm_redirect:
+        payload["redirect_uri"] = norm_redirect
     if settings.PLAID_WEBHOOK_URL.strip():
         payload["webhook"] = settings.PLAID_WEBHOOK_URL.strip()
+
+    oauth_redirect_missing = False
 
     try:
         out = await _plaid_post("/link/token/create", payload)
     except PlaidApiException as exc:
-        # If PLAID_REDIRECT_URI is set locally before being registered under Allowed Redirect URIs
-        # in the Plaid Dashboard, gracefully retry without `redirect_uri` so Link opens immediately.
-        if "redirect_uri" in payload and (
-            "redirect" in exc.message.lower() or exc.error_code in ("INVALID_FIELD", "INVALID_CONFIGURATION")
-        ):
+        is_redirect_err = "redirect_uri" in payload and (
+            "redirect" in exc.message.lower()
+            or exc.error_code in ("INVALID_FIELD", "INVALID_CONFIGURATION")
+        )
+        if not is_redirect_err:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message
+            ) from exc
+
+        # Try alternate trailing-slash variant first (`http://localhost:3000/` <-> `http://localhost:3000`)
+        cur_uri = str(payload["redirect_uri"])
+        alt_uri = cur_uri.rstrip("/") if cur_uri.endswith("/") else f"{cur_uri}/"
+        alt_payload = {**payload, "redirect_uri": alt_uri}
+        try:
+            out = await _plaid_post("/link/token/create", alt_payload)
+        except PlaidApiException:
+            has_non_oauth = any(c in NON_OAUTH_COUNTRIES for c in codes)
+            if not has_non_oauth and env != "sandbox":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"European bank sign-in in {env} requires '{norm_redirect}' to be added "
+                        "under Allowed Redirect URIs in your Plaid Dashboard (Developers -> API)."
+                    ),
+                ) from exc
+
+            # In Sandbox, Plaid Quickstart runs without `redirect_uri` (simulating OAuth via popup)
+            oauth_redirect_missing = True
             fallback_payload = {k: v for k, v in payload.items() if k != "redirect_uri"}
             try:
                 out = await _plaid_post("/link/token/create", fallback_payload)
@@ -206,16 +271,13 @@ async def create_plaid_link_token(
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST, detail=retry_exc.message
                 ) from retry_exc
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message
-            ) from exc
 
     return {
         "link_token": out["link_token"],
         "expiration": out.get("expiration"),
-        "environment": get_plaid_environment(),
+        "environment": env,
         "country_codes": codes,
+        "oauth_redirect_missing": oauth_redirect_missing,
     }
 
 
@@ -329,8 +391,25 @@ async def _ensure_user_fallback_categories(
     return by_lower, inc, exp, trf
 
 
-async def sync_plaid_item(db: AsyncSession, item: PlaidItem, user: User) -> dict[str, Any]:
+async def sync_plaid_item(
+    db: AsyncSession,
+    item: PlaidItem,
+    user: User,
+    *,
+    trigger_refresh: bool = False,
+    wait_for_initial: bool = False,
+) -> dict[str, Any]:
     access_token = decrypt_plaid_token(item.access_token_encrypted)
+
+    # 0. When refreshing on demand (e.g. Dynamic Transactions `user_transactions_dynamic`),
+    #    ask Plaid to mint fresh simulated transactions & updated balances before pulling deltas.
+    if trigger_refresh:
+        try:
+            await _plaid_post("/transactions/refresh", {"access_token": access_token})
+            if DYNAMIC_POLL_DELAY_SECONDS > 0:
+                await asyncio.sleep(DYNAMIC_POLL_DELAY_SECONDS)
+        except Exception:
+            pass
 
     # 1. Fetch latest accounts & live balances from Plaid
     try:
@@ -405,143 +484,172 @@ async def sync_plaid_item(db: AsyncSession, item: PlaidItem, user: User) -> dict
         acct_by_plaid_id[paid] = acct
         live_balances_by_acct_id[acct.id] = live_bal
 
-    # 2. Incremental `/transactions/sync` cursor loop
+    # 2. Incremental `/transactions/sync` cursor loop (with brief poll if Plaid is still minting
+    #    initial or dynamic refresh transactions)
     cursor = item.sync_cursor or ""
-    has_more = True
     added_count = 0
     modified_count = 0
     removed_count = 0
     status_note: str | None = None
+    newly_added_events: list[dict[str, Any]] = []
+    cur_sym_map = {"USD": "$", "EUR": "€", "GBP": "£"}
 
     by_lower, fb_inc, fb_exp, fb_trf = await _ensure_user_fallback_categories(db, user.id)
 
-    while has_more:
-        sync_req: dict[str, Any] = {"access_token": access_token, "count": 250}
-        if cursor:
-            sync_req["cursor"] = cursor
+    max_polls = 2 if (trigger_refresh or wait_for_initial) else 1
+    for attempt in range(max_polls):
+        has_more = True
+        status_note = None
+        while has_more:
+            sync_req: dict[str, Any] = {"access_token": access_token, "count": 250}
+            if cursor:
+                sync_req["cursor"] = cursor
 
-        try:
-            sync_resp = await _plaid_post("/transactions/sync", sync_req)
-        except PlaidApiException as exc:
-            if exc.error_code == "PRODUCT_NOT_READY":
-                item.status = "initializing"
-                status_note = (
-                    "Accounts linked! Plaid is still preparing initial 90-day transaction history "
-                    "— click Sync Banks in a few seconds."
+            try:
+                sync_resp = await _plaid_post("/transactions/sync", sync_req)
+            except PlaidApiException as exc:
+                if exc.error_code == "PRODUCT_NOT_READY":
+                    item.status = "initializing"
+                    status_note = (
+                        "Accounts linked! Preparing initial transaction history — "
+                        "click Sync Banks in a moment."
+                    )
+                    break
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message
+                ) from exc
+
+            for ptx in sync_resp.get("added", []):
+                acct = acct_by_plaid_id.get(str(ptx.get("account_id") or ""))
+                if not acct:
+                    continue
+                raw_amt = Decimal(str(ptx.get("amount") or 0)).quantize(TWO_PLACES)
+                if raw_amt == 0:
+                    continue
+
+                pfc_primary = (
+                    (ptx.get("personal_finance_category") or {}).get("primary") or ""
+                ).upper()
+                if raw_amt < 0:
+                    tx_type = "credit"
+                elif pfc_primary.startswith("TRANSFER_OUT"):
+                    tx_type = "transfer"
+                else:
+                    tx_type = "debit"
+
+                abs_amt = abs(raw_amt)
+                cat = _resolve_category_for_plaid_tx(ptx, tx_type, by_lower, fb_inc, fb_exp, fb_trf)
+                tx_date_str = ptx.get("authorized_date") or ptx.get("date")
+                tx_date = date.fromisoformat(tx_date_str) if tx_date_str else date.today()
+                m_name = (ptx.get("merchant_name") or "").strip()[:120] or None
+                m_logo = (ptx.get("logo_url") or "").strip() or None
+                desc = (m_name or ptx.get("name") or "Bank transaction").strip()
+                ptx_id = str(ptx["transaction_id"])
+                is_pending = bool(ptx.get("pending", False))
+
+                existing_tx = await db.scalar(
+                    select(Transaction).where(Transaction.plaid_transaction_id == ptx_id)
                 )
-                break
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message
-            ) from exc
+                if existing_tx:
+                    existing_tx.account_id = acct.id
+                    existing_tx.category_id = cat.id
+                    existing_tx.amount = abs_amt
+                    existing_tx.transaction_date = tx_date
+                    existing_tx.type = tx_type
+                    existing_tx.description = desc
+                    existing_tx.merchant_name = m_name
+                    if m_logo:
+                        existing_tx.merchant_logo_url = m_logo
+                    existing_tx.is_reconciled = not is_pending
+                else:
+                    db.add(
+                        Transaction(
+                            user_id=user.id,
+                            account_id=acct.id,
+                            category_id=cat.id,
+                            amount=abs_amt,
+                            transaction_date=tx_date,
+                            type=tx_type,
+                            description=desc,
+                            merchant_name=m_name,
+                            merchant_logo_url=m_logo,
+                            reference_no=ptx_id[:100],
+                            plaid_transaction_id=ptx_id,
+                            is_reconciled=not is_pending,
+                        )
+                    )
+                    added_count += 1
+                    sym = cur_sym_map.get(acct.currency.upper(), "$")
+                    newly_added_events.append(
+                        {
+                            "ptx_id": ptx_id,
+                            "label": m_name or desc,
+                            "amount": abs_amt,
+                            "sym": sym,
+                            "tx_type": tx_type,
+                            "acct_name": acct.name,
+                            "tx_date": tx_date,
+                            "pending": is_pending,
+                        }
+                    )
 
-        for ptx in sync_resp.get("added", []):
-            acct = acct_by_plaid_id.get(str(ptx.get("account_id") or ""))
-            if not acct:
-                continue
-            raw_amt = Decimal(str(ptx.get("amount") or 0)).quantize(TWO_PLACES)
-            if raw_amt == 0:
-                continue
-
-            pfc_primary = ((ptx.get("personal_finance_category") or {}).get("primary") or "").upper()
-            if raw_amt < 0:
-                tx_type = "credit"
-            elif pfc_primary.startswith("TRANSFER_OUT"):
-                tx_type = "transfer"
-            else:
-                tx_type = "debit"
-
-            abs_amt = abs(raw_amt)
-            cat = _resolve_category_for_plaid_tx(ptx, tx_type, by_lower, fb_inc, fb_exp, fb_trf)
-            tx_date_str = ptx.get("authorized_date") or ptx.get("date")
-            tx_date = date.fromisoformat(tx_date_str) if tx_date_str else date.today()
-            m_name = (ptx.get("merchant_name") or "").strip()[:120] or None
-            m_logo = (ptx.get("logo_url") or "").strip() or None
-            desc = (m_name or ptx.get("name") or "Bank transaction").strip()
-            ptx_id = str(ptx["transaction_id"])
-
-            existing_tx = await db.scalar(
-                select(Transaction).where(Transaction.plaid_transaction_id == ptx_id)
-            )
-            if existing_tx:
-                existing_tx.account_id = acct.id
-                existing_tx.category_id = cat.id
-                existing_tx.amount = abs_amt
-                existing_tx.transaction_date = tx_date
-                existing_tx.type = tx_type
-                existing_tx.description = desc
-                existing_tx.merchant_name = m_name
-                if m_logo:
-                    existing_tx.merchant_logo_url = m_logo
-                existing_tx.is_reconciled = not bool(ptx.get("pending", False))
-            else:
-                db.add(
-                    Transaction(
-                        user_id=user.id,
-                        account_id=acct.id,
-                        category_id=cat.id,
-                        amount=abs_amt,
-                        transaction_date=tx_date,
-                        type=tx_type,
-                        description=desc,
-                        merchant_name=m_name,
-                        merchant_logo_url=m_logo,
-                        reference_no=ptx_id[:100],
-                        plaid_transaction_id=ptx_id,
-                        is_reconciled=not bool(ptx.get("pending", False)),
+            for ptx in sync_resp.get("modified", []):
+                ptx_id = str(ptx.get("transaction_id") or "")
+                existing_tx = await db.scalar(
+                    select(Transaction).where(
+                        Transaction.plaid_transaction_id == ptx_id,
+                        Transaction.user_id == user.id,
                     )
                 )
-                added_count += 1
-
-        for ptx in sync_resp.get("modified", []):
-            ptx_id = str(ptx.get("transaction_id") or "")
-            existing_tx = await db.scalar(
-                select(Transaction).where(
-                    Transaction.plaid_transaction_id == ptx_id,
-                    Transaction.user_id == user.id,
+                if not existing_tx:
+                    continue
+                raw_amt = Decimal(str(ptx.get("amount") or 0)).quantize(TWO_PLACES)
+                if raw_amt == 0:
+                    continue
+                pfc_primary = (
+                    (ptx.get("personal_finance_category") or {}).get("primary") or ""
+                ).upper()
+                tx_type = (
+                    "credit"
+                    if raw_amt < 0
+                    else ("transfer" if pfc_primary.startswith("TRANSFER_OUT") else "debit")
                 )
-            )
-            if not existing_tx:
-                continue
-            raw_amt = Decimal(str(ptx.get("amount") or 0)).quantize(TWO_PLACES)
-            if raw_amt == 0:
-                continue
-            pfc_primary = ((ptx.get("personal_finance_category") or {}).get("primary") or "").upper()
-            tx_type = (
-                "credit"
-                if raw_amt < 0
-                else ("transfer" if pfc_primary.startswith("TRANSFER_OUT") else "debit")
-            )
-            cat = _resolve_category_for_plaid_tx(ptx, tx_type, by_lower, fb_inc, fb_exp, fb_trf)
-            tx_date_str = ptx.get("authorized_date") or ptx.get("date")
-            if tx_date_str:
-                existing_tx.transaction_date = date.fromisoformat(tx_date_str)
-            existing_tx.amount = abs(raw_amt)
-            existing_tx.type = tx_type
-            existing_tx.category_id = cat.id
-            existing_tx.description = (
-                ptx.get("merchant_name") or ptx.get("name") or existing_tx.description
-            )
-            existing_tx.is_reconciled = not bool(ptx.get("pending", False))
-            modified_count += 1
-
-        for rem in sync_resp.get("removed", []):
-            rem_id = str(rem.get("transaction_id") or "")
-            if not rem_id:
-                continue
-            existing_tx = await db.scalar(
-                select(Transaction).where(
-                    Transaction.plaid_transaction_id == rem_id,
-                    Transaction.user_id == user.id,
+                cat = _resolve_category_for_plaid_tx(ptx, tx_type, by_lower, fb_inc, fb_exp, fb_trf)
+                tx_date_str = ptx.get("authorized_date") or ptx.get("date")
+                if tx_date_str:
+                    existing_tx.transaction_date = date.fromisoformat(tx_date_str)
+                existing_tx.amount = abs(raw_amt)
+                existing_tx.type = tx_type
+                existing_tx.category_id = cat.id
+                existing_tx.description = (
+                    ptx.get("merchant_name") or ptx.get("name") or existing_tx.description
                 )
-            )
-            if existing_tx:
-                await db.delete(existing_tx)
-                removed_count += 1
+                existing_tx.is_reconciled = not bool(ptx.get("pending", False))
+                modified_count += 1
 
-        cursor = sync_resp.get("next_cursor") or cursor
-        has_more = bool(sync_resp.get("has_more"))
-        if not sync_resp.get("next_cursor"):
+            for rem in sync_resp.get("removed", []):
+                rem_id = str(rem.get("transaction_id") or "")
+                if not rem_id:
+                    continue
+                existing_tx = await db.scalar(
+                    select(Transaction).where(
+                        Transaction.plaid_transaction_id == rem_id,
+                        Transaction.user_id == user.id,
+                    )
+                )
+                if existing_tx:
+                    await db.delete(existing_tx)
+                    removed_count += 1
+
+            cursor = sync_resp.get("next_cursor") or cursor
+            has_more = bool(sync_resp.get("has_more"))
+            if not sync_resp.get("next_cursor"):
+                break
+
+        if added_count > 0 or modified_count > 0 or removed_count > 0:
             break
+        if attempt + 1 < max_polls and DYNAMIC_POLL_DELAY_SECONDS > 0:
+            await asyncio.sleep(DYNAMIC_POLL_DELAY_SECONDS)
 
     await db.flush()
 
@@ -561,15 +669,67 @@ async def sync_plaid_item(db: AsyncSession, item: PlaidItem, user: User) -> dict
         )
         acct_obj.opening_balance = (live_bal - (m_in - m_out)).quantize(TWO_PLACES)
 
+    now_utc = datetime.now(timezone.utc)
     if status_note is None:
         item.status = "active"
     if cursor:
         item.sync_cursor = cursor
-    item.last_synced_at = datetime.now(timezone.utc)
+    item.last_synced_at = now_utc
 
     await db.commit()
     await db.refresh(item)
     await store.invalidate_user_cache(str(user.id))
+
+    # 4. Emit Dynamic Transactions & Bank Activity Notifications to the user's feed
+    notif_batch: list[dict[str, Any]] = []
+    inst_title = item.institution_name or "Connected Bank"
+    time_label = now_utc.strftime("%H:%M")
+
+    if added_count > 0 or modified_count > 0 or removed_count > 0:
+        parts: list[str] = []
+        if added_count > 0:
+            parts.append(f"+{added_count} new")
+        if modified_count > 0:
+            parts.append(f"{modified_count} updated")
+        if removed_count > 0:
+            parts.append(f"{removed_count} reversed")
+        sample_names = ", ".join(ev["label"] for ev in newly_added_events[:3])
+        suffix = f" ({sample_names})" if sample_names else ""
+        notif_batch.append(
+            {
+                "id": f"plaid-sync-{item.id}-{int(now_utc.timestamp() * 1000)}",
+                "title": f"Dynamic transactions synced · {inst_title}",
+                "body": f"{', '.join(parts)}{suffix} — live balances updated.",
+                "time": time_label,
+                "kind": "pos" if added_count > 0 else "info",
+            }
+        )
+
+    for ev in newly_added_events[:3]:
+        if ev["tx_type"] == "credit":
+            notif_batch.append(
+                {
+                    "id": f"plaid-event-{ev['ptx_id']}",
+                    "title": f"Deposit received · {ev['label']}",
+                    "body": f"+{ev['sym']}{ev['amount']:,.2f} credited to {ev['acct_name']}.",
+                    "time": ev["tx_date"].strftime("%b %d"),
+                    "kind": "pos",
+                }
+            )
+        else:
+            prefix = "Pending charge" if ev["pending"] else "New card activity"
+            notif_batch.append(
+                {
+                    "id": f"plaid-event-{ev['ptx_id']}",
+                    "title": f"{prefix} · {ev['label']}",
+                    "body": f"{ev['sym']}{ev['amount']:,.2f} on {ev['acct_name']}.",
+                    "time": ev["tx_date"].strftime("%b %d"),
+                    "kind": "warn" if ev["amount"] >= Decimal("250.00") else "info",
+                }
+            )
+
+    if notif_batch:
+        await store.push_user_notifications(str(user.id), notif_batch)
 
     return {
         "item": item,
@@ -588,6 +748,8 @@ async def exchange_public_token_and_sync(
     institution_id: str | None = None,
     institution_name: str | None = None,
     country_codes: list[str] | None = None,
+    *,
+    wait_for_initial: bool = True,
 ) -> dict[str, Any]:
     try:
         ex_resp = await _plaid_post(
@@ -648,29 +810,34 @@ async def exchange_public_token_and_sync(
         db.add(plaid_item)
         await db.flush()
 
-    return await sync_plaid_item(db, plaid_item, user)
+    return await sync_plaid_item(db, plaid_item, user, wait_for_initial=wait_for_initial)
 
 
 async def create_sandbox_quick_connection(
     db: AsyncSession,
     user: User,
     institution_id: str = "ins_109508",
-    institution_name: str = "First Platypus Bank (Sandbox)",
+    institution_name: str = "First Platypus Bank",
+    dynamic_transactions: bool = True,
 ) -> dict[str, Any]:
     if get_plaid_environment() != "sandbox":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Quick-connect test bank is only available in Plaid Sandbox mode.",
+            detail="Sample dynamic bank connection is only available in Sandbox mode.",
         )
 
+    sb_payload: dict[str, Any] = {
+        "institution_id": institution_id,
+        "initial_products": ["transactions"],
+    }
+    if dynamic_transactions:
+        sb_payload["options"] = {
+            "override_username": "user_transactions_dynamic",
+            "override_password": "pass_good",
+        }
+
     try:
-        sb_resp = await _plaid_post(
-            "/sandbox/public_token/create",
-            {
-                "institution_id": institution_id,
-                "initial_products": ["transactions"],
-            },
-        )
+        sb_resp = await _plaid_post("/sandbox/public_token/create", sb_payload)
     except PlaidApiException as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message) from exc
 
@@ -680,6 +847,8 @@ async def create_sandbox_quick_connection(
         public_token=str(sb_resp["public_token"]),
         institution_id=institution_id,
         institution_name=institution_name,
+        country_codes=["US"],
+        wait_for_initial=True,
     )
 
 

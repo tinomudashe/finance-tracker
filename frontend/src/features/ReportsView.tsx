@@ -9,21 +9,46 @@ import { PageHeroCard } from "../components/Wallpapers";
 import type { ReportAnalyticsSummary, ReportRecord } from "../types";
 import { fmtMoney, toNum } from "../utils/format";
 
+function triggerBrowserDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1500);
+}
+
 export function ReportsView({
   currency,
   wallpaperCss,
   toast,
+  onError,
 }: {
   currency: string;
   wallpaperCss?: string;
   toast: (m: string) => void;
+  onError?: (m: string) => void;
 }) {
   const [period, setPeriod] = useState<"1m" | "3m" | "6m" | "1y">("3m");
   const [fromDate, setFromDate] = useState("2026-03-01");
   const [toDate, setToDate] = useState("2026-05-31");
   const [analytics, setAnalytics] = useState<ReportAnalyticsSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [busyReportId, setBusyReportId] = useState<string | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [pdfReports, setPdfReports] = useState<ReportRecord[]>([]);
+
+  const reportError = (err: unknown, fallback: string) => {
+    const msg = err instanceof Error ? err.message : fallback;
+    if (onError) onError(msg);
+    else toast(msg);
+  };
 
   const loadPeriod = async (p: "1m" | "3m" | "6m" | "1y") => {
     setPeriod(p);
@@ -44,51 +69,67 @@ export function ReportsView({
   }, []);
 
   const handleGeneratePdf = async () => {
-    const rep = await api.generatePdfReport({
-      title: `Financial Report (${fromDate} to ${toDate})`,
-      report_type: "custom",
-      period_start: fromDate,
-      period_end: toDate,
-    });
-    const data = await api.getReportAnalytics({ start_date: fromDate, end_date: toDate });
-    setAnalytics(data);
-    const list = await api.listReports();
-    setPdfReports(list);
-    toast(rep.status === "completed" ? "PDF report generated" : "Report queued");
+    setGenerating(true);
+    try {
+      const rep = await api.generatePdfReport({
+        title: `Financial Report (${fromDate} to ${toDate})`,
+        report_type: "custom",
+        period_start: fromDate,
+        period_end: toDate,
+      });
+      const [data, list] = await Promise.all([
+        api.getReportAnalytics({ start_date: fromDate, end_date: toDate }),
+        api.listReports(),
+      ]);
+      setAnalytics(data);
+      setPdfReports(list);
+      if (rep.status === "completed") {
+        const pdfBlob = await api.downloadReportPdf(rep.id);
+        triggerBrowserDownload(
+          pdfBlob,
+          `${rep.title.replace(/[^a-zA-Z0-9._-]+/g, "_")}.pdf`
+        );
+        toast("PDF report generated & downloaded");
+      } else {
+        toast("Report queued");
+      }
+    } catch (err) {
+      reportError(err, "Unable to generate PDF report");
+    } finally {
+      setGenerating(false);
+    }
   };
 
   const handleExportExcel = async () => {
-    const sp = new URLSearchParams({ start_date: fromDate, end_date: toDate });
-    const token = localStorage.getItem("ft_token");
-    const res = await fetch(`/api/reports/export.xlsx?${sp.toString()}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      credentials: "include",
-    });
-    if (!res.ok) return;
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `FinanceTrace_${fromDate}_${toDate}.xlsx`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast("Report exported to Excel (.xlsx)");
+    setExporting(true);
+    try {
+      const blob = await api.exportReportsExcel({
+        start_date: fromDate,
+        end_date: toDate,
+      });
+      triggerBrowserDownload(blob, `FinanceTrace_${fromDate}_${toDate}.xlsx`);
+      toast("Excel report downloaded (.xlsx)");
+    } catch (err) {
+      reportError(err, "Unable to export Excel report");
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleDownloadPdf = async (r: ReportRecord) => {
-    const token = localStorage.getItem("ft_token");
-    const res = await fetch(`/api/reports/${r.id}/download`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      credentials: "include",
-    });
-    if (!res.ok) return;
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${r.title.replace(/\s+/g, "_")}.pdf`;
-    a.click();
-    URL.revokeObjectURL(url);
+    setBusyReportId(r.id);
+    try {
+      const blob = await api.downloadReportPdf(r.id);
+      triggerBrowserDownload(
+        blob,
+        `${r.title.replace(/[^a-zA-Z0-9._-]+/g, "_")}.pdf`
+      );
+      toast("PDF report downloaded");
+    } catch (err) {
+      reportError(err, "Unable to download PDF report");
+    } finally {
+      setBusyReportId(null);
+    }
   };
 
   const periods: { k: "1m" | "3m" | "6m" | "1y"; l: string }[] = [
@@ -106,13 +147,17 @@ export function ReportsView({
         subtitle="Analyse income, spending and savings over time"
         wallpaperCss={wallpaperCss}
         rightSlot={
-          <button className="btn btn--ghost btn--sm" onClick={handleExportExcel}>
-            <Icon name="download" /> Export to Excel
+          <button
+            className="btn btn--ghost btn--sm"
+            disabled={exporting}
+            onClick={handleExportExcel}
+          >
+            <Icon name="download" /> {exporting ? "Exporting…" : "Export to Excel"}
           </button>
         }
       >
-        <button className="btn btn--primary" onClick={handleGeneratePdf}>
-          <Icon name="reports" /> Generate PDF Report
+        <button className="btn btn--primary" disabled={generating} onClick={handleGeneratePdf}>
+          <Icon name="reports" /> {generating ? "Generating PDF…" : "Generate PDF Report"}
         </button>
       </PageHeroCard>
 
@@ -251,8 +296,13 @@ export function ReportsView({
                 </div>
               </div>
               {r.status === "completed" && (
-                <button className="btn btn--subtle btn--sm" onClick={() => handleDownloadPdf(r)}>
-                  <Icon name="download" /> Download PDF
+                <button
+                  className="btn btn--subtle btn--sm"
+                  disabled={busyReportId === r.id}
+                  onClick={() => handleDownloadPdf(r)}
+                >
+                  <Icon name="download" />{" "}
+                  {busyReportId === r.id ? "Downloading…" : "Download PDF"}
                 </button>
               )}
             </div>

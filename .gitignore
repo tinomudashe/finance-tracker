@@ -26,6 +26,7 @@ e2e/playwright-report/
 .env
 .env.local
 .env.*.local
+*env.local
 .clerk/
 
 # Generated reports & local DB artifacts
@@ -38,3 +39,6 @@ backend/generated_reports/
 Thumbs.db
 .idea/
 .vscode/
+.neon
+.agents/
+skills-lock.json

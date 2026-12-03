@@ -167,11 +167,19 @@ async def download_report_pdf(
     rep = await db.scalar(
         select(Report).where(Report.id == report_id, Report.user_id == current_user.id)
     )
-    if not rep or rep.status != "completed" or not rep.file_path:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Completed PDF report not found")
+    if not rep:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report not found")
+
+    # Refresh PDF with latest bespoke patterned template & user's active pattern/currency preferences
+    rep = await build_report_pdf_for_record(db, rep.id) or rep
+
+    if not rep.file_path or not Path(rep.file_path).exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Unable to prepare PDF report file",
+        )
+
     path = Path(rep.file_path)
-    if not path.exists():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report file missing on disk")
     return FileResponse(
         path=str(path),
         media_type="application/pdf",

@@ -7,7 +7,8 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Account, Budget, Category, Transaction
+from app.core.cache import store
+from app.models import Account, Budget, Category, PlaidItem, Transaction
 from app.schemas import (
     AccountMiniTx,
     AccountRead,
@@ -345,10 +346,88 @@ async def build_notifications(
 ) -> list[NotificationItem]:
     summary = await build_dashboard_summary(db, user_id)
     items: list[NotificationItem] = []
+    seen_ids: set[str] = set()
 
+    def add_item(item: NotificationItem) -> None:
+        if item.id not in seen_ids:
+            seen_ids.add(item.id)
+            items.append(item)
+
+    # 1. Live Dynamic Transactions & Bank Sync Event Feed
+    stored_events = await store.list_user_notifications(str(user_id))
+    for ev in stored_events:
+        try:
+            add_item(NotificationItem.model_validate(ev))
+        except Exception:
+            continue
+
+    # 2. Connected Bank Status & Recent Synced Bank Transactions (persisted across restarts)
+    plaid_items = list(
+        await db.scalars(
+            select(PlaidItem)
+            .where(PlaidItem.user_id == user_id)
+            .order_by(PlaidItem.last_synced_at.desc())
+        )
+    )
+    for pi in plaid_items:
+        if pi.status not in ("active", "initializing"):
+            add_item(
+                NotificationItem(
+                    id=f"plaid-status-{pi.id}-{pi.status}",
+                    title=f"{pi.institution_name or 'Connected bank'} needs attention",
+                    body="Reconnect your bank account in Accounts -> Connect Bank to resume live updates.",
+                    time="Bank status",
+                    kind="warn",
+                )
+            )
+
+    recent_bank_txns = list(
+        await db.scalars(
+            select(Transaction)
+            .where(
+                Transaction.user_id == user_id,
+                Transaction.plaid_transaction_id.is_not(None),
+            )
+            .order_by(Transaction.transaction_date.desc(), Transaction.created_at.desc())
+            .limit(4)
+        )
+    )
+    if recent_bank_txns:
+        acct_lookup = {
+            a.id: a for a in await db.scalars(select(Account).where(Account.user_id == user_id))
+        }
+        cur_sym_map = {"USD": "$", "EUR": "€", "GBP": "£"}
+        for btx in recent_bank_txns:
+            acct = acct_lookup.get(btx.account_id)
+            sym = cur_sym_map.get((acct.currency if acct else "USD").upper(), "$")
+            acct_label = acct.name if acct else "Connected Account"
+            label = btx.merchant_name or btx.description or "Bank transaction"
+            if btx.type == "credit":
+                add_item(
+                    NotificationItem(
+                        id=f"plaid-tx-{btx.id}",
+                        title=f"Deposit received · {label}",
+                        body=f"+{sym}{btx.amount:,.2f} credited to {acct_label}.",
+                        time=btx.transaction_date.strftime("%b %d"),
+                        kind="pos",
+                    )
+                )
+            else:
+                pending_tag = "Pending activity" if not btx.is_reconciled else "Dynamic activity"
+                add_item(
+                    NotificationItem(
+                        id=f"plaid-tx-{btx.id}",
+                        title=f"{pending_tag} · {label}",
+                        body=f"{sym}{btx.amount:,.2f} recorded on {acct_label}.",
+                        time=btx.transaction_date.strftime("%b %d"),
+                        kind="warn" if btx.amount >= Decimal("250.00") else "info",
+                    )
+                )
+
+    # 3. Budget Utilization Alerts
     for b in summary.budgets:
         if b.over_budget:
-            items.append(
+            add_item(
                 NotificationItem(
                     id=f"budget-over-{b.id}",
                     title=f"{b.category_name} is over budget",
@@ -358,7 +437,7 @@ async def build_notifications(
                 )
             )
         elif b.alert_triggered:
-            items.append(
+            add_item(
                 NotificationItem(
                     id=f"budget-near-{b.id}",
                     title=f"{b.category_name} nearing limit ({b.pct_used}%)",
@@ -370,7 +449,7 @@ async def build_notifications(
 
     for tx in summary.recent_transactions:
         if tx.type == "credit" and tx.amount >= Decimal("500.00"):
-            items.append(
+            add_item(
                 NotificationItem(
                     id=f"tx-credit-{tx.id}",
                     title=f"{tx.category_name} received",
@@ -382,7 +461,7 @@ async def build_notifications(
             break
 
     if summary.savings_rate >= 20:
-        items.append(
+        add_item(
             NotificationItem(
                 id="savings-milestone",
                 title="Savings goal on track",

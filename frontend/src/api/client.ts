@@ -97,6 +97,47 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
+async function requestBlob(path: string): Promise<Blob> {
+  const headers = new Headers();
+  let bearer = accessToken;
+
+  if (clerkBridge) {
+    let clerkTok = await clerkBridge.getToken();
+    if (!clerkTok) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      clerkTok = (await clerkBridge?.getToken()) ?? null;
+    }
+    bearer = clerkTok;
+    if (clerkTok) {
+      if (clerkBridge.email) headers.set("X-Clerk-User-Email", clerkBridge.email);
+      if (clerkBridge.fullName) headers.set("X-Clerk-User-Name", clerkBridge.fullName);
+      if (clerkBridge.username) headers.set("X-Clerk-User-Username", clerkBridge.username);
+    }
+  }
+
+  if (bearer) {
+    headers.set("Authorization", `Bearer ${bearer}`);
+  }
+
+  const res = await fetch(path, {
+    method: "GET",
+    headers,
+    credentials: "include",
+  });
+
+  if (!res.ok) {
+    const isJson = res.headers.get("content-type")?.includes("application/json");
+    const errBody = isJson ? await res.json().catch(() => null) : null;
+    const detail =
+      errBody && typeof errBody.detail === "string"
+        ? errBody.detail
+        : `Download failed (${res.status})`;
+    throw new Error(detail);
+  }
+
+  return res.blob();
+}
+
 export const api = {
   // Auth
   async login(email: string, password: string): Promise<AuthResponse> {
@@ -304,6 +345,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  downloadReportPdf: (reportId: string) =>
+    requestBlob(`/api/reports/${reportId}/download`),
+  exportReportsExcel: (params: { start_date?: string; end_date?: string; period?: string }) => {
+    const sp = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v) sp.set(k, v);
+    });
+    return requestBlob(`/api/reports/export.xlsx?${sp.toString()}`);
+  },
 
   // CSV Import
   previewCsv: (file: File, accountId?: string) => {

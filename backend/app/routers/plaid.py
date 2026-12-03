@@ -25,6 +25,7 @@ from app.services.plaid_service import (
     exchange_public_token_and_sync,
     get_plaid_environment,
     is_plaid_configured,
+    normalize_redirect_uri,
     parse_country_codes,
     sync_plaid_item,
 )
@@ -67,14 +68,15 @@ async def get_plaid_status(
         configured=is_plaid_configured(),
         environment=get_plaid_environment(),
         country_codes=parse_country_codes(),
-        redirect_uri_configured=bool(settings.PLAID_REDIRECT_URI.strip()),
+        redirect_uri_configured=bool(normalize_redirect_uri(settings.PLAID_REDIRECT_URI)),
         items=serialized,
     )
 
 
 @router.post("/link-token", response_model=PlaidLinkTokenResponse)
+@router.post("/create_link_token", response_model=PlaidLinkTokenResponse)
 async def create_link_token_endpoint(
-    payload: PlaidLinkTokenRequest,
+    payload: PlaidLinkTokenRequest = PlaidLinkTokenRequest(),
     current_user: User = Depends(get_current_user),
 ) -> PlaidLinkTokenResponse:
     res = await create_plaid_link_token(
@@ -86,6 +88,7 @@ async def create_link_token_endpoint(
 
 
 @router.post("/exchange-token", response_model=PlaidSyncResponse)
+@router.post("/set_access_token", response_model=PlaidSyncResponse)
 async def exchange_token_endpoint(
     payload: PlaidExchangeRequest,
     current_user: User = Depends(get_current_user),
@@ -112,7 +115,7 @@ async def exchange_token_endpoint(
 
 @router.post("/sandbox/quick-connect", response_model=PlaidSyncResponse)
 async def sandbox_quick_connect_endpoint(
-    payload: PlaidSandboxConnectRequest,
+    payload: PlaidSandboxConnectRequest = PlaidSandboxConnectRequest(),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> PlaidSyncResponse:
@@ -121,6 +124,7 @@ async def sandbox_quick_connect_endpoint(
         user=current_user,
         institution_id=payload.institution_id,
         institution_name=payload.institution_name,
+        dynamic_transactions=payload.dynamic_transactions,
     )
     item_read = await _serialize_plaid_item(db, res["item"])
     return PlaidSyncResponse(
@@ -148,7 +152,7 @@ async def sync_single_item_endpoint(
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Plaid item not found")
 
-    res = await sync_plaid_item(db, item, current_user)
+    res = await sync_plaid_item(db, item, current_user, trigger_refresh=True)
     item_read = await _serialize_plaid_item(db, res["item"])
     return PlaidSyncResponse(
         item=item_read,
@@ -172,7 +176,7 @@ async def sync_all_items_endpoint(
     modified = 0
     removed = 0
     for item in items:
-        res = await sync_plaid_item(db, item, current_user)
+        res = await sync_plaid_item(db, item, current_user, trigger_refresh=True)
         added += res["transactions_added"]
         modified += res["transactions_modified"]
         removed += res["transactions_removed"]

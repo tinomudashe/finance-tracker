@@ -1,4 +1,14 @@
 {
   "name": "finance-tracker-monorepo",
-  "private": true
+  "private": true,
+  "scripts": {
+    "build": "./frontend/node_modules/.bin/tsc --noEmit --moduleResolution bundler --target ES2022 --module ESNext --skipLibCheck neon.ts lib/redis.ts && npm --prefix frontend run build",
+    "typecheck": "npm --prefix frontend run typecheck",
+    "test": "npm --prefix frontend test -- --run"
+  },
+  "dependencies": {
+    "@neon/config": "^1.14.16",
+    "@neon/env": "^2.1.19",
+    "@upstash/redis": "^1.41.1"
+  }
 }

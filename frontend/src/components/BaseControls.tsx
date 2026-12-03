@@ -534,7 +534,7 @@ export function SegmentedTabs<T extends string>({
                   layoutId={layoutId}
                   initial={false}
                   className="bui-seg__pill"
-                  transition={{ type: "spring", stiffness: 460, damping: 36 }}
+                  transition={{ type: "spring", stiffness: 280, damping: 32, mass: 0.9 }}
                 />
               )}
               <span className="bui-seg__label">
