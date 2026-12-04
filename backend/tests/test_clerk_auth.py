@@ -172,3 +172,67 @@ async def test_clerk_rs256_jwt_provisions_user_and_starter_categories(client: As
         assert pat_pdf.status_code == 200
         assert pat_pdf.content.startswith(b"%PDF")
         assert b"FinanceTrace" in pat_pdf.content or len(pat_pdf.content) > 1500
+
+
+@pytest.mark.asyncio
+async def test_clerk_authorized_parties_and_vercel_cors_origins(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from app.core.config import settings
+
+    monkeypatch.setenv("VERCEL_URL", "finance-tracker-preview-123.vercel.app")
+    origins = settings.cors_origin_list
+    assert "https://finance-tracker-ruddy-delta.vercel.app" in origins
+    assert "https://finance-tracker-preview-123.vercel.app" in origins
+
+    n, d, k, jwk = _build_test_rsa_keypair()
+    register_jwk_for_testing("test_clerk_kid_1", jwk)
+    monkeypatch.setattr(
+        settings,
+        "CLERK_AUTHORIZED_PARTIES",
+        "https://finance-tracker-ruddy-delta.vercel.app, http://localhost:3000",
+    )
+
+    now = int(time.time())
+    valid_token = _sign_rs256_jwt(
+        {"alg": "RS256", "typ": "JWT", "kid": "test_clerk_kid_1"},
+        {
+            "iss": "https://tender-warthog-7636.clerk.accounts.dev",
+            "sub": "user_2clerkAzpAllowed",
+            "sid": "sess_2clerkAzp1",
+            "azp": "https://finance-tracker-ruddy-delta.vercel.app",
+            "iat": now - 5,
+            "exp": now + 600,
+        },
+        n,
+        d,
+        k,
+    )
+    ok_resp = await client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {valid_token}"},
+    )
+    assert ok_resp.status_code == 200
+
+    blocked_token = _sign_rs256_jwt(
+        {"alg": "RS256", "typ": "JWT", "kid": "test_clerk_kid_1"},
+        {
+            "iss": "https://tender-warthog-7636.clerk.accounts.dev",
+            "sub": "user_2clerkAzpBlocked",
+            "sid": "sess_2clerkAzp2",
+            "azp": "https://evil-subdomain.example.com",
+            "iat": now - 5,
+            "exp": now + 600,
+        },
+        n,
+        d,
+        k,
+    )
+    denied_resp = await client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {blocked_token}"},
+    )
+    assert denied_resp.status_code == 401
+    assert "authorizedParties" in denied_resp.json()["detail"]
+

@@ -202,6 +202,14 @@ async def verify_clerk_session_token(token: str) -> dict[str, Any]:
             detail="Clerk token issuer mismatch",
         )
 
+    allowed_parties = settings.clerk_authorized_party_list
+    tok_azp = (payload.get("azp") or "").rstrip("/")
+    if allowed_parties and tok_azp and tok_azp not in allowed_parties:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Clerk token origin (azp) is not in authorizedParties",
+        )
+
     if not payload.get("sub"):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

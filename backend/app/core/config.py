@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: str = ""
     CLERK_ISSUER: str = ""
     CLERK_JWKS_URL: str = ""
+    CLERK_AUTHORIZED_PARTIES: str = ""
 
     POSTGRES_URL: str = ""
     POSTGRES_URL_NON_POOLING: str = ""
@@ -59,7 +60,10 @@ class Settings(BaseSettings):
     PLAID_REDIRECT_URI: str = ""
     PLAID_WEBHOOK_URL: str = ""
 
-    CORS_ORIGINS: str = "http://localhost,http://localhost:3000,http://localhost:5173"
+    CORS_ORIGINS: str = (
+        "http://localhost,http://localhost:3000,http://localhost:5173,"
+        "https://finance-tracker-ruddy-delta.vercel.app"
+    )
     REPORTS_DIR: str = (
         "/tmp/generated_reports"
         if os.getenv("VERCEL")
@@ -74,7 +78,24 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> List[str]:
-        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        origins = [o.strip().rstrip("/") for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        for env_var in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+            host = (os.getenv(env_var) or "").strip().rstrip("/")
+            if host:
+                url = host if host.startswith("http") else f"https://{host}"
+                if url not in origins:
+                    origins.append(url)
+        return origins
+
+    @property
+    def clerk_authorized_party_list(self) -> List[str]:
+        if not self.CLERK_AUTHORIZED_PARTIES.strip():
+            return []
+        return [
+            p.strip().rstrip("/")
+            for p in self.CLERK_AUTHORIZED_PARTIES.split(",")
+            if p.strip()
+        ]
 
     @property
     def effective_database_url(self) -> str:
