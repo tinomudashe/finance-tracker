@@ -20,7 +20,7 @@ from app.services.ledger import (
     resolve_reference_date,
     serialize_transaction,
 )
-from app.tasks.worker_tasks import build_report_pdf_for_record
+from app.services.report_builder import build_report_pdf_for_record
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 

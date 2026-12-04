@@ -49,6 +49,13 @@ class UserRead(BaseModel):
     preferences: PreferencesSchema
     created_at: datetime
 
+    @field_validator("preferences", mode="before")
+    @classmethod
+    def coerce_preferences(cls, v: object) -> object:
+        if v is None or not isinstance(v, (dict, PreferencesSchema)):
+            return {}
+        return v
+
 
 class UserUpdate(BaseModel):
     full_name: Optional[str] = Field(default=None, min_length=1, max_length=100)

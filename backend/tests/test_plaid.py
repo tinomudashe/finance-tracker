@@ -273,14 +273,26 @@ async def test_dynamic_transactions_notifications_webhook_and_serverless_helpers
     from app.core.cache import store
     from app.db.session import build_async_engine_config
 
-    # Verify Neon pooled vs direct URL normalization
+    # Verify Neon pooled vs direct URL normalization & psql/libpq parameter stripping
     pooled_url, pooled_kw = build_async_engine_config(
-        "postgresql://u:p@ep-demo-pooler.c-9.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
+        "psql 'postgresql://u:p@ep-demo-pooler.c-9.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require&pgbouncer=true&connect_timeout=15'"
     )
     assert pooled_url.startswith("postgresql+asyncpg://")
     assert "channel_binding" not in pooled_url and "sslmode" not in pooled_url
+    assert "pgbouncer" not in pooled_url and "connect_timeout" not in pooled_url
     assert pooled_kw["connect_args"]["ssl"] == "require"
     assert pooled_kw["connect_args"]["statement_cache_size"] == 0
+
+    # Verify pyproject.toml declares production dependencies so Vercel uv builder installs them
+    import tomllib
+    from pathlib import Path
+
+    pyproject_data = tomllib.loads(
+        (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text()
+    )
+    declared_deps = " ".join(pyproject_data["project"]["dependencies"]).lower()
+    for required_pkg in ("fastapi", "sqlalchemy", "asyncpg", "pydantic-settings", "pyjwt", "httpx"):
+        assert required_pkg in declared_deps
 
     # Verify Upstash REST client execution path
     monkeypatch.setattr(settings, "UPSTASH_REDIS_REST_URL", "https://demo.upstash.io")

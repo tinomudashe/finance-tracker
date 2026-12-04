@@ -54,9 +54,12 @@ def _verify_rs256_jwk_signature(signing_input: bytes, signature: bytes, jwk_dict
     so running dev containers without `cryptography` verify RS256 tokens seamlessly.
     """
     if getattr(jwt.algorithms, "has_crypto", False):
-        pub_key = jwt.algorithms.RSAAlgorithm.from_jwk(json.dumps(jwk_dict))
-        alg = jwt.algorithms.RSAAlgorithm(jwt.algorithms.RSAAlgorithm.SHA256)
-        return bool(alg.verify(signing_input, pub_key, signature))
+        try:
+            pub_key = jwt.algorithms.RSAAlgorithm.from_jwk(json.dumps(jwk_dict))
+            alg = jwt.algorithms.RSAAlgorithm(jwt.algorithms.RSAAlgorithm.SHA256)
+            return bool(alg.verify(signing_input, pub_key, signature))
+        except Exception:
+            pass
 
     if jwk_dict.get("kty") != "RSA" or "n" not in jwk_dict or "e" not in jwk_dict:
         return False

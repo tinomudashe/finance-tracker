@@ -81,9 +81,14 @@ async def _resolve_or_provision_clerk_user(
             try:
                 await db.commit()
                 await db.refresh(existing_by_email)
+                return existing_by_email
             except IntegrityError:
                 await db.rollback()
-            return existing_by_email
+                refetched = await db.scalar(select(User).where(User.clerk_user_id == clerk_uid))
+                if not refetched:
+                    refetched = await db.scalar(select(User).where(User.email == raw_email))
+                if refetched:
+                    return refetched
 
     resolved_email = raw_email if ("@" in raw_email) else f"{clerk_uid}@clerk.financetrace.app"
     base_uname = (hinted_username or resolved_email.split("@")[0])[:40]

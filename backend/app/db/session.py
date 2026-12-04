@@ -86,6 +86,30 @@ _PG_ADDITIVE_DDL = (
 )
 
 
+_LIBPQ_ONLY_PARAMS = frozenset(
+    {
+        "sslmode",
+        "channel_binding",
+        "pgbouncer",
+        "connect_timeout",
+        "options",
+        "application_name",
+        "sslnegotiation",
+        "target_session_attrs",
+        "uselibpqcompat",
+    }
+)
+
+
+def is_serverless_runtime() -> bool:
+    return bool(
+        os.getenv("VERCEL")
+        or os.getenv("VERCEL_ENV")
+        or os.getenv("VERCEL_URL")
+        or os.getenv("AWS_LAMBDA_FUNCTION_NAME")
+    )
+
+
 def build_async_engine_config(
     raw_url: str,
     *,
@@ -95,7 +119,11 @@ def build_async_engine_config(
     Normalize Postgres / Neon Lakebase (`DATABASE_URL` / `DATABASE_URL_UNPOOLED`) and SQLite URLs
     for SQLAlchemy's async engine (`asyncpg` / `aiosqlite`).
     """
-    cleaned = raw_url.strip().strip('"').strip("'")
+    cleaned = raw_url.strip()
+    if cleaned.lower().startswith("psql "):
+        cleaned = cleaned[5:].strip()
+    cleaned = cleaned.strip('"').strip("'").strip()
+
     if cleaned.startswith("sqlite"):
         kwargs: dict[str, Any] = {"future": True}
         if force_null_pool:
@@ -106,12 +134,16 @@ def build_async_engine_config(
         cleaned = "postgresql+asyncpg://" + cleaned[len("postgres://") :]
     elif cleaned.startswith("postgresql://"):
         cleaned = "postgresql+asyncpg://" + cleaned[len("postgresql://") :]
+    elif cleaned.startswith("postgresql+psycopg2://"):
+        cleaned = "postgresql+asyncpg://" + cleaned[len("postgresql+psycopg2://") :]
+    elif cleaned.startswith("postgresql+psycopg://"):
+        cleaned = "postgresql+asyncpg://" + cleaned[len("postgresql+psycopg://") :]
 
     parts = urlsplit(cleaned)
     hostname = (parts.hostname or "").lower()
     is_pooler = "-pooler." in hostname
     is_neon = hostname.endswith(".neon.tech")
-    is_serverless = bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
+    is_serverless = is_serverless_runtime()
 
     ssl_mode: str | None = None
     kept_params: list[tuple[str, str]] = []
@@ -120,7 +152,7 @@ def build_async_engine_config(
         if kl == "sslmode":
             ssl_mode = v.lower()
             continue
-        if kl == "channel_binding":
+        if kl in _LIBPQ_ONLY_PARAMS:
             continue
         kept_params.append((k, v))
 
@@ -131,14 +163,14 @@ def build_async_engine_config(
     connect_args: dict[str, Any] = {}
     if (ssl_mode and ssl_mode != "disable") or is_neon:
         connect_args["ssl"] = "require"
-    if is_pooler or is_serverless:
+    if is_pooler or is_neon or is_serverless:
         connect_args["statement_cache_size"] = 0
 
     engine_kwargs: dict[str, Any] = {"future": True}
     if connect_args:
         engine_kwargs["connect_args"] = connect_args
 
-    if force_null_pool or is_pooler or is_serverless:
+    if force_null_pool or is_pooler or is_neon or is_serverless:
         engine_kwargs["poolclass"] = NullPool
     else:
         engine_kwargs["pool_pre_ping"] = True
@@ -146,8 +178,14 @@ def build_async_engine_config(
     return normalized_url, engine_kwargs
 
 
-_db_url, _db_kwargs = build_async_engine_config(settings.effective_database_url)
-engine = create_async_engine(_db_url, **_db_kwargs)
+_ENGINE_INIT_ERROR: str | None = None
+try:
+    _db_url, _db_kwargs = build_async_engine_config(settings.effective_database_url)
+    engine = create_async_engine(_db_url, **_db_kwargs)
+except Exception as exc:
+    _ENGINE_INIT_ERROR = type(exc).__name__
+    _db_url = "postgresql+asyncpg://localhost:5432/postgres"
+    engine = create_async_engine(_db_url, poolclass=NullPool, future=True)
 
 if _db_url.startswith("sqlite"):
 
@@ -198,9 +236,19 @@ async def ensure_database_schema() -> None:
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    if os.getenv("VERCEL"):
+    if _ENGINE_INIT_ERROR:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                f"Invalid DATABASE_URL format ({_ENGINE_INIT_ERROR}). "
+                "Ensure DATABASE_URL is a clean postgresql:// URL without 'psql' prefix or quotes."
+            ),
+        )
+
+    if is_serverless_runtime():
         eff = settings.effective_database_url
-        host = (urlsplit(eff).hostname or "").lower()
+        cleaned, _ = build_async_engine_config(eff)
+        host = (urlsplit(cleaned).hostname or "").lower()
         if host in ("localhost", "127.0.0.1", "postgres", ""):
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

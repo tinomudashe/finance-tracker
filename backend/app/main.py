@@ -7,9 +7,11 @@ _BACKEND_ROOT = str(Path(__file__).resolve().parents[1])
 if _BACKEND_ROOT not in sys.path:
     sys.path.insert(0, _BACKEND_ROOT)
 
-from fastapi import FastAPI, Query  # noqa: E402
+from fastapi import FastAPI, Query, Request  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
 from sqlalchemy import text  # noqa: E402
+from sqlalchemy.exc import SQLAlchemyError  # noqa: E402
 
 from app.core.cache import store  # noqa: E402
 from app.core.config import settings  # noqa: E402
@@ -55,6 +57,32 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(SQLAlchemyError)
+async def sqlalchemy_exception_handler(_request: Request, exc: SQLAlchemyError) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": (
+                f"Database error ({type(exc).__name__}). "
+                "Verify DATABASE_URL in Vercel Environment Variables points to your active Neon branch."
+            )
+        },
+    )
+
+
+@app.exception_handler(OSError)
+async def os_network_exception_handler(_request: Request, exc: OSError) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": (
+                f"Database connection failed ({type(exc).__name__}). "
+                "Verify DATABASE_URL is configured in Vercel Environment Variables and redeploy."
+            )
+        },
+    )
 
 
 @app.get("/api/health", tags=["health"])
