@@ -122,7 +122,7 @@ export function BudgetsView({
       <ReorderGridGroup
         values={orderedIds}
         onReorder={setReorderedIds}
-        style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(310px, 1fr))", gap: 18 }}
+        className="card-auto-grid"
       >
         {orderedItems.map((b) => {
           const p = Math.round(toNum(b.pct_used));
@@ -139,12 +139,21 @@ export function BudgetsView({
 
           return (
             <ReorderableSurface key={b.id} id={b.id} variant="card">
-              <motion.div
+              <motion.article
                 layoutId={cardLayoutId}
                 transition={{ type: "spring", stiffness: 410, damping: 33 }}
                 className="card card--pad"
                 style={{ cursor: "pointer", height: "100%" }}
+                role="button"
+                tabIndex={0}
+                aria-label={`${b.category_name} budget`}
                 onClick={() => setDetailId(b.id)}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    setDetailId(b.id);
+                  }
+                }}
               >
                 <div
                   className={"budget-pattern-head" + (hasCardPattern ? " budget-pattern-head--active" : "")}
@@ -275,7 +284,7 @@ export function BudgetsView({
                     {fmtMoney(rem, { currency })}
                   </b>
                 </div>
-              </motion.div>
+              </motion.article>
             </ReorderableSurface>
           );
         })}

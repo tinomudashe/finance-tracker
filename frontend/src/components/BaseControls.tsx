@@ -83,6 +83,7 @@ export function BaseSelect({
   options,
   placeholder = "Select…",
   width,
+  className,
   ariaLabel,
   id,
 }: {
@@ -91,6 +92,7 @@ export function BaseSelect({
   options: SelectOption[];
   placeholder?: string;
   width?: number | string;
+  className?: string;
   ariaLabel?: string;
   id?: string;
 }) {
@@ -113,7 +115,7 @@ export function BaseSelect({
       <Select.Trigger
         id={id}
         aria-label={ariaLabel}
-        className="bui-select-trigger"
+        className={["bui-select-trigger", className].filter(Boolean).join(" ")}
         style={width ? { width } : undefined}
       >
         <Select.Value className="bui-select-value">{currentLabel}</Select.Value>
@@ -506,21 +508,24 @@ export function SegmentedTabs<T extends string>({
   onValueChange,
   items,
   layoutId,
+  className,
   style,
 }: {
   value: T;
   onValueChange: (val: T) => void;
   items: { value: T; label: string; icon?: string }[];
   layoutId: string;
+  className?: string;
   style?: React.CSSProperties;
 }) {
   return (
     <Tabs.Root
       value={value}
       onValueChange={(val) => onValueChange(val as T)}
+      className={className ? `${className}-root` : undefined}
       style={style}
     >
-      <Tabs.List className="bui-seg">
+      <Tabs.List className={["bui-seg", className].filter(Boolean).join(" ")}>
         {items.map((item) => {
           const active = item.value === value;
           return (
@@ -630,6 +635,7 @@ export function BaseScrollArea({
   keepMounted = false,
   className,
   style,
+  viewportRef,
   viewportClassName,
   viewportStyle,
   contentClassName,
@@ -642,6 +648,7 @@ export function BaseScrollArea({
   keepMounted?: boolean;
   className?: string;
   style?: React.CSSProperties;
+  viewportRef?: React.Ref<HTMLDivElement>;
   viewportClassName?: string;
   viewportStyle?: React.CSSProperties;
   contentClassName?: string;
@@ -665,6 +672,7 @@ export function BaseScrollArea({
       style={maxHeight !== undefined ? { maxHeight, ...style } : style}
     >
       <ScrollArea.Viewport
+        ref={viewportRef}
         className={vpCls}
         style={maxHeight !== undefined ? { maxHeight, ...viewportStyle } : viewportStyle}
       >

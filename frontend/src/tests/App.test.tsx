@@ -45,6 +45,7 @@ import {
   resolveWallpaperCss,
 } from "../components/Wallpapers";
 import { EU_PLAID_COUNTRIES } from "../components/PlaidConnectModal";
+import { BottomTabBar, HeaderBar } from "../components/Shell";
 import { AccountsView } from "../features/AccountsView";
 import { AuthView } from "../features/AuthView";
 import { DashboardView } from "../features/DashboardView";
@@ -571,5 +572,234 @@ describe("Motion.dev Patterns, Base UI Controls & Views", () => {
     );
     expect(container.querySelectorAll("svg").length).toBe(2);
     expect(screen.getByText("May")).toBeInTheDocument();
+  });
+});
+
+describe("Mobile-First Architecture, matchMedia Swapping, Focus Trap & Virtualization", () => {
+  function installMatchMediaMock(initialDesktop: boolean) {
+    let isDesktop = initialDesktop;
+    const listeners = new Set<(e: MediaQueryListEvent) => void>();
+
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes("768px") ? isDesktop : false,
+      media: query,
+      onchange: null,
+      addEventListener: (_type: string, cb: (e: MediaQueryListEvent) => void) => {
+        listeners.add(cb);
+      },
+      removeEventListener: (_type: string, cb: (e: MediaQueryListEvent) => void) => {
+        listeners.delete(cb);
+      },
+      addListener: (cb: (e: MediaQueryListEvent) => void) => listeners.add(cb),
+      removeListener: (cb: (e: MediaQueryListEvent) => void) => listeners.delete(cb),
+      dispatchEvent: () => true,
+    }));
+
+    return {
+      setDesktop(next: boolean) {
+        isDesktop = next;
+        listeners.forEach((cb) =>
+          cb({ matches: next, media: "(min-width: 768px)" } as MediaQueryListEvent)
+        );
+      },
+      restore() {
+        window.matchMedia = originalMatchMedia;
+      },
+    };
+  }
+
+  it("renders BottomTabBar and expandable mobile HeaderBar search on < 768px", () => {
+    const mq = installMatchMediaMock(false);
+    try {
+      const onGo = vi.fn();
+      const onSearch = vi.fn();
+
+      render(
+        <MotionTooltipProvider>
+          <HeaderBar
+            user={{
+              id: "u1",
+              username: "danielbrooks",
+              email: "daniel.brooks@gmail.com",
+              full_name: "Daniel Brooks",
+              is_active: true,
+              created_at: "2026-05-01T00:00:00Z",
+              preferences: { theme: "light", language: "en", currency: "USD" },
+            }}
+            searchQuery=""
+            onSearchChange={onSearch}
+            onBell={vi.fn()}
+            hasAlerts={true}
+            onSelectLanguage={vi.fn()}
+            onGoHome={vi.fn()}
+            onGoSettings={vi.fn()}
+            onLogout={vi.fn()}
+          />
+          <BottomTabBar route="dashboard" go={onGo} language="en" />
+        </MotionTooltipProvider>
+      );
+
+      // Bottom tab bar uses semantic <nav> and aria-current="page"
+      const mobileNav = screen.getByRole("navigation", { name: "Primary mobile navigation" });
+      expect(mobileNav).toBeInTheDocument();
+      const dashTab = screen.getByRole("button", { name: "Dashboard" });
+      expect(dashTab).toHaveAttribute("aria-current", "page");
+      fireEvent.click(screen.getByRole("button", { name: "Budgets" }));
+      expect(onGo).toHaveBeenCalledWith("budgets");
+
+      // Mobile header collapses search into a 44x44 toggle button & restores focus on Escape
+      const searchToggle = screen.getByRole("button", { name: "Search transactions" });
+      expect(searchToggle).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(searchToggle);
+      expect(searchToggle).toHaveAttribute("aria-expanded", "true");
+
+      const mobileInput = screen.getByPlaceholderText("Search transactions and categories…");
+      fireEvent.change(mobileInput, { target: { value: "Uber" } });
+      expect(onSearch).toHaveBeenCalledWith("Uber");
+
+      fireEvent.keyDown(mobileInput, { key: "Escape" });
+      expect(searchToggle).toHaveAttribute("aria-expanded", "false");
+      expect(document.activeElement).toBe(searchToggle);
+    } finally {
+      mq.restore();
+    }
+  });
+
+  it("swaps virtualized <MobileTransactionCardList /> and .tx-ledger via matchMedia", async () => {
+    const mq = installMatchMediaMock(false);
+    try {
+      const manyTx = Array.from({ length: 80 }, (_, idx) => ({
+        id: `virt-tx-${idx}`,
+        account_id: "a1",
+        account_name: "Everyday Checking",
+        category_id: "c1",
+        category_name: "Dining",
+        category_color: "#0352ff",
+        user_id: "u1",
+        amount: 24.5,
+        signed_amount: -24.5,
+        transaction_date: "2026-05-20",
+        type: "debit" as const,
+        description: `Coffee Order #${idx + 1}`,
+        reference_no: null,
+        created_at: "2026-05-20T00:00:00Z",
+        is_reconciled: true,
+      }));
+
+      const listSpy = vi.spyOn(
+        await import("../api/client").then((m) => m.api),
+        "listTransactions"
+      ).mockResolvedValue({
+        transactions: manyTx,
+        total: manyTx.length,
+        page: 1,
+        limit: 80,
+        total_in: "0.00",
+        total_out: "-1960.00",
+      });
+
+      const { container } = render(
+        <MotionTooltipProvider>
+          <TransactionsView
+            transactions={manyTx}
+            accounts={[
+              {
+                id: "a1",
+                user_id: "u1",
+                name: "Everyday Checking",
+                account_type: "checking",
+                currency: "USD",
+                opening_balance: 1000,
+                current_balance: 1000,
+                money_in: 0,
+                money_out: 0,
+                is_active: true,
+                recent_transactions: [],
+              },
+            ]}
+            categories={[
+              {
+                id: "c1",
+                user_id: "u1",
+                parent_id: null,
+                name: "Dining",
+                type: "expense",
+                color: "#0352ff",
+                icon: "utensils",
+                is_system: true,
+              },
+            ]}
+            currency="USD"
+            externalSearch=""
+            onExternalSearchChange={vi.fn()}
+            onOpenAdd={vi.fn()}
+            onChanged={vi.fn()}
+            onDuplicate={vi.fn()}
+            onDelete={vi.fn()}
+            onImported={vi.fn()}
+          />
+        </MotionTooltipProvider>
+      );
+
+      // Mobile (< 768px): mounts semantic <article> cards with DOM virtualization (< 30 of 80 mounted)
+      const mobileList = await screen.findByTestId("mobile-tx-card-list");
+      expect(mobileList).toHaveAttribute("data-virtualized", "true");
+      expect(container.querySelector(".tx-ledger")).toBeNull();
+      const mountedCards = mobileList.querySelectorAll("article.tx-mobile-card");
+      expect(mountedCards.length).toBeGreaterThan(0);
+      expect(mountedCards.length).toBeLessThan(30);
+
+      // Crossing 768px via matchMedia event swaps cleanly to desktop .tx-ledger table
+      act(() => {
+        mq.setDesktop(true);
+      });
+      expect(container.querySelector(".tx-ledger")).not.toBeNull();
+      expect(screen.queryByTestId("mobile-tx-card-list")).toBeNull();
+      listSpy.mockRestore();
+    } finally {
+      mq.restore();
+    }
+  });
+
+  it("traps Tab cycling inside MorphEditButton dialog and restores focus on Escape", () => {
+    render(
+      <MotionTooltipProvider>
+        <MorphEditButton morphId="trap-test" title="Edit Vault Item" tooltip="Open trap dialog">
+          {(close) => (
+            <div>
+              <input aria-label="First field" />
+              <button type="button" onClick={close}>
+                Save Item
+              </button>
+            </div>
+          )}
+        </MorphEditButton>
+      </MotionTooltipProvider>
+    );
+
+    const trigger = screen.getByRole("button", { name: "Open trap dialog" });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole("dialog", { name: "Edit Vault Item" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+
+    const closeBtn = screen.getByRole("button", { name: "Close editor" });
+    const saveBtn = screen.getByRole("button", { name: "Save Item" });
+
+    // Tab from last focusable wraps back to first focusable inside dialog
+    saveBtn.focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(closeBtn);
+
+    // Shift+Tab from first focusable wraps to last focusable inside dialog
+    closeBtn.focus();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(saveBtn);
+
+    // Escape closes dialog and restores focus to trigger
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.activeElement).toBe(trigger);
   });
 });

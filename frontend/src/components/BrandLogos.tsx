@@ -216,6 +216,7 @@ export function BankLogo({
           src={resolvedSrc}
           alt={institutionName || matched?.name || accountName || "Bank"}
           loading="lazy"
+          decoding="async"
           onError={() => setImgFailed(true)}
         />
       </span>
@@ -282,6 +283,7 @@ export function MerchantLogo({
           src={resolvedSrc}
           alt={matched?.name || merchantName || description || "Merchant"}
           loading="lazy"
+          decoding="async"
           onError={() => setImgFailed(true)}
         />
       </span>

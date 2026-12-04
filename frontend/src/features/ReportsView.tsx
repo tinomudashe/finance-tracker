@@ -167,14 +167,15 @@ export function ReportsView({
           onValueChange={loadPeriod}
           items={periods.map((p) => ({ value: p.k, label: p.l }))}
           layoutId="reports-period-seg"
+          className="bui-seg--wrap"
           style={{ marginBottom: 16, maxWidth: 580 }}
         />
-        <div style={{ display: "flex", alignItems: "flex-end", gap: 14, flexWrap: "wrap" }}>
-          <div className="field" style={{ width: 205 }}>
+        <div className="reports-date-bar">
+          <div className="field reports-date-field">
             <label>From</label>
             <BaseDatePicker value={fromDate} onChange={setFromDate} ariaLabel="From date" />
           </div>
-          <div className="field" style={{ width: 205 }}>
+          <div className="field reports-date-field">
             <label>To</label>
             <BaseDatePicker value={toDate} onChange={setToDate} ariaLabel="To date" />
           </div>
@@ -223,7 +224,7 @@ export function ReportsView({
             </div>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: 18 }}>
+          <div className="layout-split-55-45">
             <div className="card card--pad">
               <div className="card-head">
                 <div className="card-title">Monthly trend</div>
@@ -284,12 +285,11 @@ export function ReportsView({
             Generated PDF Reports
           </div>
           {pdfReports.map((r) => (
-            <div
+            <article
               key={r.id}
-              className="between"
-              style={{ padding: "10px 0", borderBottom: "1px solid var(--line)" }}
+              className="report-row-card"
             >
-              <div>
+              <div style={{ minWidth: 0, flex: 1 }}>
                 <div className="cell-strong">{r.title}</div>
                 <div className="muted" style={{ fontSize: 12 }}>
                   Status: {r.status} · {r.period_start} to {r.period_end}
@@ -297,6 +297,7 @@ export function ReportsView({
               </div>
               {r.status === "completed" && (
                 <button
+                  type="button"
                   className="btn btn--subtle btn--sm"
                   disabled={busyReportId === r.id}
                   onClick={() => handleDownloadPdf(r)}
@@ -305,7 +306,7 @@ export function ReportsView({
                   {busyReportId === r.id ? "Downloading…" : "Download PDF"}
                 </button>
               )}
-            </div>
+            </article>
           ))}
         </div>
       )}

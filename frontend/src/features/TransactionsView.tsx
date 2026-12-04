@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { useInView } from "motion/react";
 import { api } from "../api/client";
+import { BP_MD, useMediaQuery } from "../hooks/useMediaQuery";
 import {
   BaseDatePicker,
   BaseFileDropzone,
@@ -40,6 +42,7 @@ export function TransactionsView({
   currency,
   wallpaperCss,
   refreshKey = 0,
+  scrollContainerRef,
   externalSearch,
   onExternalSearchChange,
   onOpenAdd,
@@ -54,6 +57,7 @@ export function TransactionsView({
   currency: string;
   wallpaperCss?: string;
   refreshKey?: number;
+  scrollContainerRef?: RefObject<HTMLDivElement | null>;
   externalSearch: string;
   onExternalSearchChange: (q: string) => void;
   onOpenAdd: () => void;
@@ -62,6 +66,7 @@ export function TransactionsView({
   onDelete: (t: Transaction) => void;
   onImported: (msg: string) => void;
 }) {
+  const isDesktop = useMediaQuery(BP_MD, true);
   const [type, setType] = useState("all");
   const [acct, setAcct] = useState("all");
   const [cat, setCat] = useState("all");
@@ -195,8 +200,8 @@ export function TransactionsView({
         </button>
       </PageHeroCard>
 
-      <div style={{ display: "flex", gap: 12, marginBottom: 18, flexWrap: "wrap" }}>
-        <div className="search">
+      <div className="tx-filter-bar">
+        <div className="search tx-filter-search">
           <Icon name="search" />
           <input
             placeholder="Search description, category, or account…"
@@ -216,7 +221,7 @@ export function TransactionsView({
         </div>
 
         <BaseSelect
-          width={165}
+          className="tx-filter-select"
           ariaLabel="Filter by transaction type"
           value={type}
           onValueChange={setType}
@@ -229,7 +234,7 @@ export function TransactionsView({
         />
 
         <BaseSelect
-          width={210}
+          className="tx-filter-select"
           ariaLabel="Filter by account"
           value={acct}
           onValueChange={setAcct}
@@ -240,7 +245,7 @@ export function TransactionsView({
         />
 
         <BaseSelect
-          width={200}
+          className="tx-filter-select"
           ariaLabel="Filter by category"
           value={cat}
           onValueChange={setCat}
@@ -251,135 +256,170 @@ export function TransactionsView({
         />
       </div>
 
-      <div className="card" style={{ overflow: "hidden" }}>
-        <BaseScrollArea orientation="horizontal" fadeEdges={false}>
-          <div className="tx-ledger" role="table" aria-label="Transactions ledger">
-            <div className="tx-ledger__head" role="row">
-              <span aria-hidden="true" />
-              <span role="columnheader">Date</span>
-              <span role="columnheader">Account</span>
-              <span role="columnheader">Category</span>
-              <span role="columnheader">Description</span>
-              <span className="right" role="columnheader">
-                Amount
-              </span>
-              <span className="right" role="columnheader" aria-label="Actions" />
-            </div>
-
-            {showColdSkeleton ? (
-              <div className="tx-ledger__body">
-                <TransactionRowsSkeleton rows={8} />
-              </div>
-            ) : (
-              <ReorderListGroup
-                values={orderedIds}
-                onReorder={setReorderedIds}
-                className="tx-ledger__body"
-              >
-                {orderedRows.map((t) => {
-                  const pos = toNum(t.signed_amount) >= 0;
-                  return (
-                    <ReorderableSurface key={t.id} id={t.id} variant="row">
-                      <div
-                        className="tx-ledger__row"
-                        role="row"
-                        onClick={() => setDetail(t)}
-                      >
-                        <span>
-                          <CardDragHandle dots={6} tooltip="Drag to reorder transaction" />
-                        </span>
-                        <span className="cell-muted num" style={{ whiteSpace: "nowrap" }}>
-                          {fmtDate(t.transaction_date)}
-                        </span>
-                        <span
-                          className="cell-muted tx-ledger__ellipsis"
-                          style={{ display: "inline-flex", alignItems: "center", gap: 8 }}
-                        >
-                          <BankLogo
-                            institutionName={t.account_institution_name}
-                            accountName={t.account_name}
-                            logoUrl={t.account_logo_url}
-                            size={24}
-                          />
-                          <span className="tx-ledger__ellipsis">{t.account_name}</span>
-                        </span>
-                        <span className="tx-ledger__ellipsis">
-                          <Badge label={t.category_name} color={t.category_color} />
-                        </span>
-                        <span
-                          className="cell-strong tx-ledger__ellipsis"
-                          style={{ display: "inline-flex", alignItems: "center", gap: 10 }}
-                        >
-                          <MerchantLogo
-                            description={t.description}
-                            merchantName={t.merchant_name}
-                            logoUrl={t.merchant_logo_url}
-                            categoryIcon={t.category_icon}
-                            txType={t.type}
-                            size={28}
-                          />
-                          <span className="tx-ledger__ellipsis">{t.description}</span>
-                        </span>
-                        <span className={"right num " + (pos ? "amt-pos" : "amt-neg")}>
-                          {fmtMoney(t.signed_amount, { sign: true, currency })}
-                        </span>
-                        <span className="right">
-                          <RowActionsMenu
-                            ariaLabel={`Actions for ${t.description}`}
-                            items={[
-                              {
-                                id: "edit",
-                                label: "Edit transaction",
-                                icon: "edit",
-                                onSelect: () => setEditingTx(t),
-                              },
-                              {
-                                id: "duplicate",
-                                label: "Duplicate",
-                                icon: "copy",
-                                onSelect: () => onDuplicate(t),
-                              },
-                              {
-                                id: "delete",
-                                label: "Delete",
-                                icon: "trash",
-                                danger: true,
-                                onSelect: () => setConfirmDel(t),
-                              },
-                            ]}
-                          />
-                        </span>
-                      </div>
-                    </ReorderableSurface>
-                  );
-                })}
-              </ReorderListGroup>
-            )}
-
-            {loadingMore && (
-              <div className="tx-ledger__body">
-                <TransactionRowsSkeleton rows={3} />
-              </div>
-            )}
-
-            {!loadingInitial && orderedRows.length === 0 && (
-              <div style={{ textAlign: "center", padding: 42, color: "var(--ink-3)" }}>
-                No transactions match your filters.
-              </div>
-            )}
+      {!isDesktop ? (
+        <div className="tx-mobile-section">
+          <MobileTransactionCardList
+            items={orderedRows}
+            currency={currency}
+            loadingInitial={showColdSkeleton}
+            loadingMore={loadingMore}
+            scrollContainerRef={scrollContainerRef}
+            onSelect={(t) => setDetail(t)}
+            onEdit={(t) => setEditingTx(t)}
+            onDuplicate={onDuplicate}
+            onDelete={(t) => setConfirmDel(t)}
+          />
+          <div ref={sentinelRef} className="mp-infinite-sentinel mp-infinite-sentinel--mobile">
+            {loadingMore
+              ? "Loading more transactions…"
+              : hasMore
+              ? `Scroll to load more (${rows.length} of ${totalCount})`
+              : rows.length > 0
+              ? `All ${totalCount} transactions loaded`
+              : ""}
           </div>
-        </BaseScrollArea>
-
-        <div ref={sentinelRef} className="mp-infinite-sentinel">
-          {loadingMore
-            ? "Loading more transactions…"
-            : hasMore
-            ? `Scroll to load more (${rows.length} of ${totalCount})`
-            : rows.length > 0
-            ? `All ${totalCount} transactions loaded`
-            : ""}
         </div>
-      </div>
+      ) : (
+        <div className="card" style={{ overflow: "hidden" }}>
+          <BaseScrollArea orientation="horizontal" fadeEdges={false}>
+            <div className="tx-ledger" role="table" aria-label="Transactions ledger">
+              <div className="tx-ledger__head" role="row">
+                <span aria-hidden="true" />
+                <span role="columnheader">Date</span>
+                <span role="columnheader">Account</span>
+                <span role="columnheader">Category</span>
+                <span role="columnheader">Description</span>
+                <span className="right" role="columnheader">
+                  Amount
+                </span>
+                <span className="right" role="columnheader" aria-label="Actions" />
+              </div>
+
+              {showColdSkeleton ? (
+                <div className="tx-ledger__body">
+                  <TransactionRowsSkeleton rows={8} />
+                </div>
+              ) : orderedRows.length > 30 ? (
+                <VirtualizedDesktopLedgerBody
+                  items={orderedRows}
+                  currency={currency}
+                  scrollContainerRef={scrollContainerRef}
+                  onSelect={(t) => setDetail(t)}
+                  onEdit={(t) => setEditingTx(t)}
+                  onDuplicate={onDuplicate}
+                  onDelete={(t) => setConfirmDel(t)}
+                />
+              ) : (
+                <ReorderListGroup
+                  values={orderedIds}
+                  onReorder={setReorderedIds}
+                  className="tx-ledger__body"
+                >
+                  {orderedRows.map((t) => {
+                    const pos = toNum(t.signed_amount) >= 0;
+                    return (
+                      <ReorderableSurface key={t.id} id={t.id} variant="row">
+                        <div
+                          className="tx-ledger__row"
+                          role="row"
+                          onClick={() => setDetail(t)}
+                        >
+                          <span>
+                            <CardDragHandle dots={6} tooltip="Drag to reorder transaction" />
+                          </span>
+                          <span className="cell-muted num" style={{ whiteSpace: "nowrap" }}>
+                            {fmtDate(t.transaction_date)}
+                          </span>
+                          <span
+                            className="cell-muted tx-ledger__ellipsis"
+                            style={{ display: "inline-flex", alignItems: "center", gap: 8 }}
+                          >
+                            <BankLogo
+                              institutionName={t.account_institution_name}
+                              accountName={t.account_name}
+                              logoUrl={t.account_logo_url}
+                              size={24}
+                            />
+                            <span className="tx-ledger__ellipsis">{t.account_name}</span>
+                          </span>
+                          <span className="tx-ledger__ellipsis">
+                            <Badge label={t.category_name} color={t.category_color} />
+                          </span>
+                          <span
+                            className="cell-strong tx-ledger__ellipsis"
+                            style={{ display: "inline-flex", alignItems: "center", gap: 10 }}
+                          >
+                            <MerchantLogo
+                              description={t.description}
+                              merchantName={t.merchant_name}
+                              logoUrl={t.merchant_logo_url}
+                              categoryIcon={t.category_icon}
+                              txType={t.type}
+                              size={28}
+                            />
+                            <span className="tx-ledger__ellipsis">{t.description}</span>
+                          </span>
+                          <span className={"right num " + (pos ? "amt-pos" : "amt-neg")}>
+                            {fmtMoney(t.signed_amount, { sign: true, currency })}
+                          </span>
+                          <span className="right">
+                            <RowActionsMenu
+                              ariaLabel={`Actions for ${t.description}`}
+                              items={[
+                                {
+                                  id: "edit",
+                                  label: "Edit transaction",
+                                  icon: "edit",
+                                  onSelect: () => setEditingTx(t),
+                                },
+                                {
+                                  id: "duplicate",
+                                  label: "Duplicate",
+                                  icon: "copy",
+                                  onSelect: () => onDuplicate(t),
+                                },
+                                {
+                                  id: "delete",
+                                  label: "Delete",
+                                  icon: "trash",
+                                  danger: true,
+                                  onSelect: () => setConfirmDel(t),
+                                },
+                              ]}
+                            />
+                          </span>
+                        </div>
+                      </ReorderableSurface>
+                    );
+                  })}
+                </ReorderListGroup>
+              )}
+
+              {loadingMore && (
+                <div className="tx-ledger__body">
+                  <TransactionRowsSkeleton rows={3} />
+                </div>
+              )}
+
+              {!loadingInitial && orderedRows.length === 0 && (
+                <div style={{ textAlign: "center", padding: 42, color: "var(--ink-3)" }}>
+                  No transactions match your filters.
+                </div>
+              )}
+            </div>
+          </BaseScrollArea>
+
+          <div ref={sentinelRef} className="mp-infinite-sentinel">
+            {loadingMore
+              ? "Loading more transactions…"
+              : hasMore
+              ? `Scroll to load more (${rows.length} of ${totalCount})`
+              : rows.length > 0
+              ? `All ${totalCount} transactions loaded`
+              : ""}
+          </div>
+        </div>
+      )}
 
       {detail && (
         <Drawer
@@ -875,5 +915,339 @@ function CSVImportModal({
         </div>
       )}
     </Modal>
+  );
+}
+
+
+function MobileTransactionCardList({
+  items,
+  currency,
+  loadingInitial,
+  loadingMore,
+  scrollContainerRef,
+  onSelect,
+  onEdit,
+  onDuplicate,
+  onDelete,
+}: {
+  items: Transaction[];
+  currency: string;
+  loadingInitial: boolean;
+  loadingMore: boolean;
+  scrollContainerRef?: RefObject<HTMLDivElement | null>;
+  onSelect: (t: Transaction) => void;
+  onEdit: (t: Transaction) => void;
+  onDuplicate: (t: Transaction) => void;
+  onDelete: (t: Transaction) => void;
+}) {
+  const listWrapRef = useRef<HTMLDivElement | null>(null);
+  const [scrollMargin, setScrollMargin] = useState(0);
+
+  useLayoutEffect(() => {
+    if (listWrapRef.current) {
+      setScrollMargin(listWrapRef.current.offsetTop);
+    }
+  }, [items.length]);
+
+  const virtualizer = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => scrollContainerRef?.current ?? listWrapRef.current,
+    estimateSize: () => 86,
+    overscan: 6,
+    scrollMargin,
+    initialRect: { width: 390, height: 760 },
+    measureElement: (el) => el.getBoundingClientRect().height || 86,
+    observeElementRect: (instance, cb) => {
+      const el = instance.scrollElement;
+      if (!el) return;
+      const report = () => {
+        const rect = el.getBoundingClientRect();
+        cb({
+          width: rect.width || 390,
+          height: rect.height || 760,
+        });
+      };
+      report();
+      if (typeof ResizeObserver === "undefined") return;
+      const ro = new ResizeObserver(report);
+      ro.observe(el);
+      return () => ro.disconnect();
+    },
+  });
+
+  if (loadingInitial) {
+    return (
+      <div className="tx-mobile-section" aria-busy="true">
+        {Array.from({ length: 5 }).map((_, i) => (
+          <div
+            key={`mob-sk-${i}`}
+            className="card"
+            style={{ height: 74, padding: 14, display: "flex", alignItems: "center", gap: 12 }}
+          >
+            <div className="mp-skeleton" style={{ width: 36, height: 36, borderRadius: 8 }} />
+            <div style={{ flex: 1 }}>
+              <div className="mp-skeleton" style={{ width: "62%", height: 14, marginBottom: 8 }} />
+              <div className="mp-skeleton" style={{ width: "44%", height: 12 }} />
+            </div>
+            <div className="mp-skeleton" style={{ width: 68, height: 16 }} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  if (items.length === 0) {
+    return (
+      <div
+        className="card"
+        style={{ textAlign: "center", padding: 36, color: "var(--ink-3)" }}
+      >
+        No transactions match your filters.
+      </div>
+    );
+  }
+
+  const virtualItems = virtualizer.getVirtualItems();
+
+  return (
+    <div ref={listWrapRef} data-testid="mobile-tx-card-list" data-virtualized="true">
+      <div
+        className="tx-mobile-virtual-root"
+        style={{ height: `${virtualizer.getTotalSize()}px` }}
+      >
+        {virtualItems.map((virtualRow) => {
+          const t = items[virtualRow.index];
+          if (!t) return null;
+          const pos = toNum(t.signed_amount) >= 0;
+          const offsetY = virtualRow.start - virtualizer.options.scrollMargin;
+          return (
+            <div
+              key={t.id}
+              data-index={virtualRow.index}
+              ref={virtualizer.measureElement}
+              className="tx-mobile-virtual-item"
+              style={{ transform: `translateY(${offsetY}px)` }}
+            >
+              <article className="tx-mobile-card" aria-label={t.description || "Transaction"}>
+                <button
+                  type="button"
+                  className="tx-mobile-card__main"
+                  onClick={() => onSelect(t)}
+                >
+                  <span className="tx-mobile-card__left">
+                    <MerchantLogo
+                      description={t.description}
+                      merchantName={t.merchant_name}
+                      logoUrl={t.merchant_logo_url}
+                      categoryIcon={t.category_icon}
+                      txType={t.type}
+                      size={36}
+                    />
+                    <span className="tx-mobile-card__meta">
+                      <span className="tx-mobile-card__title">{t.description}</span>
+                      <span className="tx-mobile-card__sub">
+                        {fmtDate(t.transaction_date)} · {t.account_name}
+                      </span>
+                    </span>
+                  </span>
+                  <span className="tx-mobile-card__right">
+                    <span className={"num " + (pos ? "amt-pos" : "amt-neg")}>
+                      {fmtMoney(t.signed_amount, { sign: true, currency })}
+                    </span>
+                    <Badge label={t.category_name} color={t.category_color} />
+                  </span>
+                </button>
+                <div className="tx-mobile-card__actions">
+                  <RowActionsMenu
+                    ariaLabel={`Actions for ${t.description}`}
+                    items={[
+                      {
+                        id: "edit",
+                        label: "Edit transaction",
+                        icon: "edit",
+                        onSelect: () => onEdit(t),
+                      },
+                      {
+                        id: "duplicate",
+                        label: "Duplicate",
+                        icon: "copy",
+                        onSelect: () => onDuplicate(t),
+                      },
+                      {
+                        id: "delete",
+                        label: "Delete",
+                        icon: "trash",
+                        danger: true,
+                        onSelect: () => onDelete(t),
+                      },
+                    ]}
+                  />
+                </div>
+              </article>
+            </div>
+          );
+        })}
+      </div>
+
+      {loadingMore && (
+        <div
+          className="card"
+          style={{ height: 68, padding: 14, marginTop: 8, display: "flex", alignItems: "center" }}
+        >
+          <div className="mp-skeleton" style={{ width: "100%", height: 18 }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function VirtualizedDesktopLedgerBody({
+  items,
+  currency,
+  scrollContainerRef,
+  onSelect,
+  onEdit,
+  onDuplicate,
+  onDelete,
+}: {
+  items: Transaction[];
+  currency: string;
+  scrollContainerRef?: RefObject<HTMLDivElement | null>;
+  onSelect: (t: Transaction) => void;
+  onEdit: (t: Transaction) => void;
+  onDuplicate: (t: Transaction) => void;
+  onDelete: (t: Transaction) => void;
+}) {
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [scrollMargin, setScrollMargin] = useState(0);
+
+  useLayoutEffect(() => {
+    if (bodyRef.current) {
+      setScrollMargin(bodyRef.current.offsetTop);
+    }
+  }, [items.length]);
+
+  const virtualizer = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => scrollContainerRef?.current ?? bodyRef.current,
+    estimateSize: () => 55,
+    overscan: 8,
+    scrollMargin,
+    initialRect: { width: 1024, height: 800 },
+    measureElement: (el) => el.getBoundingClientRect().height || 55,
+    observeElementRect: (instance, cb) => {
+      const el = instance.scrollElement;
+      if (!el) return;
+      const report = () => {
+        const rect = el.getBoundingClientRect();
+        cb({
+          width: rect.width || 1024,
+          height: rect.height || 800,
+        });
+      };
+      report();
+      if (typeof ResizeObserver === "undefined") return;
+      const ro = new ResizeObserver(report);
+      ro.observe(el);
+      return () => ro.disconnect();
+    },
+  });
+
+  const virtualItems = virtualizer.getVirtualItems();
+
+  return (
+    <div
+      ref={bodyRef}
+      className="tx-ledger__body"
+      data-virtualized="true"
+      style={{ position: "relative", height: `${virtualizer.getTotalSize()}px` }}
+    >
+      {virtualItems.map((virtualRow) => {
+        const t = items[virtualRow.index];
+        if (!t) return null;
+        const pos = toNum(t.signed_amount) >= 0;
+        const offsetY = virtualRow.start - virtualizer.options.scrollMargin;
+        return (
+          <div
+            key={t.id}
+            data-index={virtualRow.index}
+            ref={virtualizer.measureElement}
+            className="tx-ledger__row"
+            role="row"
+            onClick={() => onSelect(t)}
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: "100%",
+              transform: `translateY(${offsetY}px)`,
+            }}
+          >
+            <span />
+            <span className="cell-muted num" style={{ whiteSpace: "nowrap" }}>
+              {fmtDate(t.transaction_date)}
+            </span>
+            <span
+              className="cell-muted tx-ledger__ellipsis"
+              style={{ display: "inline-flex", alignItems: "center", gap: 8 }}
+            >
+              <BankLogo
+                institutionName={t.account_institution_name}
+                accountName={t.account_name}
+                logoUrl={t.account_logo_url}
+                size={24}
+              />
+              <span className="tx-ledger__ellipsis">{t.account_name}</span>
+            </span>
+            <span className="tx-ledger__ellipsis">
+              <Badge label={t.category_name} color={t.category_color} />
+            </span>
+            <span
+              className="cell-strong tx-ledger__ellipsis"
+              style={{ display: "inline-flex", alignItems: "center", gap: 10 }}
+            >
+              <MerchantLogo
+                description={t.description}
+                merchantName={t.merchant_name}
+                logoUrl={t.merchant_logo_url}
+                categoryIcon={t.category_icon}
+                txType={t.type}
+                size={28}
+              />
+              <span className="tx-ledger__ellipsis">{t.description}</span>
+            </span>
+            <span className={"right num " + (pos ? "amt-pos" : "amt-neg")}>
+              {fmtMoney(t.signed_amount, { sign: true, currency })}
+            </span>
+            <span className="right">
+              <RowActionsMenu
+                ariaLabel={`Actions for ${t.description}`}
+                items={[
+                  {
+                    id: "edit",
+                    label: "Edit transaction",
+                    icon: "edit",
+                    onSelect: () => onEdit(t),
+                  },
+                  {
+                    id: "duplicate",
+                    label: "Duplicate",
+                    icon: "copy",
+                    onSelect: () => onDuplicate(t),
+                  },
+                  {
+                    id: "delete",
+                    label: "Delete",
+                    icon: "trash",
+                    danger: true,
+                    onSelect: () => onDelete(t),
+                  },
+                ]}
+              />
+            </span>
+          </div>
+        );
+      })}
+    </div>
   );
 }

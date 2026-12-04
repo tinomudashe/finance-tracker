@@ -114,12 +114,21 @@ export function DashboardView({
           const cardLayoutId = `appstore-kpi-${s.id}`;
           return (
             <ReorderableSurface key={s.id} id={s.id} variant="card">
-              <motion.div
+              <motion.article
                 layoutId={cardLayoutId}
                 transition={{ type: "spring", stiffness: 410, damping: 33 }}
                 className="stat"
                 style={{ height: "100%" }}
+                role="button"
+                tabIndex={0}
+                aria-label={`${s.label}: ${s.val}`}
                 onClick={() => setStatModal(s.id)}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    setStatModal(s.id);
+                  }
+                }}
               >
                 <div className="stat__top">
                   <motion.span layout="position" layoutId={`${cardLayoutId}-title`} className="stat__label">
@@ -151,13 +160,13 @@ export function DashboardView({
                     />
                   </div>
                 )}
-              </motion.div>
+              </motion.article>
             </ReorderableSurface>
           );
         })}
       </ReorderGridGroup>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 18, marginTop: 18 }}>
+      <div className="layout-split-60-40" style={{ marginTop: 18 }}>
         <div className="card card--pad">
           <div className="card-head">
             <div>
@@ -194,7 +203,7 @@ export function DashboardView({
           </div>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 18 }}>
             <DonutChart data={summary.breakdown} size={188} thickness={24} currency={currency} />
-            <div style={{ width: "100%", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px 16px" }}>
+            <div className="donut-legend-grid">
               {summary.breakdown.slice(0, 6).map((b, i) => (
                 <div key={b.category_id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
                   <span
@@ -219,7 +228,7 @@ export function DashboardView({
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1.3fr", gap: 18, marginTop: 18 }}>
+      <div className="layout-split-45-55" style={{ marginTop: 18 }}>
         <div className="card card--pad">
           <div className="card-head">
             <div className="card-title">Budget overview</div>
@@ -271,12 +280,11 @@ export function DashboardView({
             {summary.recent_transactions.map((tx) => {
               const pos = toNum(tx.signed_amount) >= 0;
               return (
-                <div
+                <article
                   key={tx.id}
-                  className="between"
-                  style={{ padding: "11px 0", borderBottom: "1px solid var(--line)" }}
+                  className="between recent-tx-row"
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, flex: 1 }}>
                     <MerchantLogo
                       description={tx.description}
                       merchantName={tx.merchant_name}
@@ -285,7 +293,7 @@ export function DashboardView({
                       txType={tx.type}
                       size={32}
                     />
-                    <div style={{ minWidth: 0 }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
                       <div
                         className="cell-strong"
                         style={{
@@ -293,12 +301,19 @@ export function DashboardView({
                           whiteSpace: "nowrap",
                           overflow: "hidden",
                           textOverflow: "ellipsis",
-                          maxWidth: 250,
                         }}
                       >
                         {tx.description}
                       </div>
-                      <div className="muted" style={{ fontSize: 12 }}>
+                      <div
+                        className="muted"
+                        style={{
+                          fontSize: 12,
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
                         {tx.category_name} · {tx.account_name}
                       </div>
                     </div>
@@ -306,7 +321,7 @@ export function DashboardView({
                   <span className={(pos ? "amt-pos" : "amt-neg") + " num"}>
                     {fmtMoney(tx.signed_amount, { sign: true, currency })}
                   </span>
-                </div>
+                </article>
               );
             })}
           </div>

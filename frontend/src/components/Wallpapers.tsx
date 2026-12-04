@@ -10,6 +10,12 @@ export interface WallpaperOption {
   cssImage: string;
 }
 
+function responsivePexelsBg(photoId: string): string {
+  const mobileUrl = `https://images.pexels.com/photos/${photoId}/pexels-photo-${photoId}.jpeg?auto=compress&cs=tinysrgb&w=640&h=380&dpr=1`;
+  const desktopUrl = `https://images.pexels.com/photos/${photoId}/pexels-photo-${photoId}.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=2`;
+  return `image-set(url("${mobileUrl}") 1x, url("${desktopUrl}") 2x), url("/wallpapers/contour-blue.svg")`;
+}
+
 export const PEXELS_WALLPAPERS: WallpaperOption[] = [
   {
     id: "contour-blue",
@@ -21,36 +27,31 @@ export const PEXELS_WALLPAPERS: WallpaperOption[] = [
     id: "pexels-blue-marble",
     label: "Blue Marble Flow",
     source: "Liquid marble texture",
-    cssImage:
-      'url("https://images.pexels.com/photos/3255761/pexels-photo-3255761.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=2"), url("/wallpapers/contour-blue.svg")',
+    cssImage: responsivePexelsBg("3255761"),
   },
   {
     id: "pexels-black-dunes",
     label: "Obsidian Sand Ripples",
     source: "Sculpted obsidian dunes",
-    cssImage:
-      'url("https://images.pexels.com/photos/2387793/pexels-photo-2387793.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=2"), url("/wallpapers/contour-blue.svg")',
+    cssImage: responsivePexelsBg("2387793"),
   },
   {
     id: "pexels-smooth-curves",
     label: "Minimal Architectural Curves",
     source: "Architectural lines",
-    cssImage:
-      'url("https://images.pexels.com/photos/1103970/pexels-photo-1103970.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=2"), url("/wallpapers/contour-blue.svg")',
+    cssImage: responsivePexelsBg("1103970"),
   },
   {
     id: "pexels-alpine-blue",
     label: "Cobalt Horizon",
     source: "Deep cobalt horizon",
-    cssImage:
-      'url("https://images.pexels.com/photos/1054218/pexels-photo-1054218.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=2"), url("/wallpapers/contour-blue.svg")',
+    cssImage: responsivePexelsBg("1054218"),
   },
   {
     id: "pexels-night-stars",
     label: "Midnight Vault Sky",
     source: "Midnight horizon",
-    cssImage:
-      'url("https://images.pexels.com/photos/924824/pexels-photo-924824.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=2"), url("/wallpapers/contour-blue.svg")',
+    cssImage: responsivePexelsBg("924824"),
   },
   {
     id: "contour-mono",

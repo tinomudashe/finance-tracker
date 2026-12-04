@@ -330,6 +330,7 @@ export function SettingsView({
           { value: "notifications", label: "Notifications", icon: "bell" },
         ]}
         layoutId="settings-section-tabs"
+        className="bui-seg--wrap"
         style={{ marginBottom: 20 }}
       />
 
@@ -459,11 +460,8 @@ export function SettingsView({
           <ReorderGridGroup
             values={orderedCategoryIds}
             onReorder={setCategoryOrder}
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(315px, 1fr))",
-              gap: 12,
-            }}
+            className="card-auto-grid"
+            style={{ gap: 12 }}
           >
             {orderedCategories.map((c) => (
               <ReorderableSurface key={c.id} id={c.id} variant="card">
@@ -548,7 +546,7 @@ export function SettingsView({
                 { value: "system", label: "System" },
               ]}
               layoutId="settings-theme-seg"
-              style={{ minWidth: 270 }}
+              className="pref-control"
             />
           </div>
 
@@ -563,7 +561,7 @@ export function SettingsView({
               </div>
             </div>
             <BaseSelect
-              width={260}
+              className="pref-control"
               value={fontPreset}
               onValueChange={(v) => {
                 const nextFont = v as FontPreset;
@@ -589,7 +587,7 @@ export function SettingsView({
               </div>
             </div>
             <BaseSelect
-              width={220}
+              className="pref-control"
               value={lang}
               onValueChange={(v) => {
                 const nextLang = v as Preferences["language"];
@@ -615,7 +613,7 @@ export function SettingsView({
               </div>
             </div>
             <BaseSelect
-              width={220}
+              className="pref-control"
               value={cur}
               onValueChange={(v) => {
                 const nextCur = v as Preferences["currency"];

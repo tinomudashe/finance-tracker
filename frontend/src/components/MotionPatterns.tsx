@@ -1,7 +1,16 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { AnimatePresence, type DragControls, motion, Reorder, useDragControls } from "motion/react";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 import type { NotificationItem } from "../types";
 import { BaseScrollArea } from "./BaseControls";
 import { Icon } from "./Icons";
@@ -98,7 +107,7 @@ export function WorkspaceSkeleton() {
               </div>
             ))}
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 18, marginTop: 18 }}>
+          <div className="layout-split-60-40" style={{ marginTop: 18 }}>
             <div className="card card--pad">
               <SkeletonShimmer width={180} height={18} style={{ marginBottom: 16 }} />
               <SkeletonShimmer width="100%" height={210} radius={14} />
@@ -130,7 +139,7 @@ export function ReportsSkeleton() {
           </div>
         ))}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: 18 }}>
+      <div className="layout-split-55-45">
         <div className="card card--pad">
           <SkeletonShimmer width={150} height={18} style={{ marginBottom: 16 }} />
           <SkeletonShimmer width="100%" height={240} radius={14} />
@@ -196,15 +205,9 @@ export function MorphEditButton({
 }) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
+  const panelRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  useFocusTrap(open, panelRef, close);
 
   const triggerBtn = (
     <motion.button
@@ -245,6 +248,7 @@ export function MorphEditButton({
                 }}
               >
                 <motion.div
+                  ref={panelRef}
                   className="mp-morph-panel"
                   style={{ maxWidth: width }}
                   initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -254,7 +258,9 @@ export function MorphEditButton({
                   onMouseDown={(e) => e.stopPropagation()}
                   onClick={(e) => e.stopPropagation()}
                   role="dialog"
+                  aria-modal="true"
                   aria-label={title}
+                  tabIndex={-1}
                 >
                   <div className="mp-morph-panel__content">
                     <div className="mp-morph-panel__head">
@@ -301,14 +307,8 @@ export function ExpandableCardSheet({
   onClose: () => void;
   children: React.ReactNode;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(open, sheetRef, onClose);
 
   if (typeof document === "undefined") return null;
 
@@ -324,12 +324,15 @@ export function ExpandableCardSheet({
           onMouseDown={onClose}
         >
           <motion.div
+            ref={sheetRef}
             layoutId={cardLayoutId}
             className="mp-appstore-sheet"
             transition={{ type: "spring", stiffness: 390, damping: 34 }}
             onMouseDown={(e) => e.stopPropagation()}
             role="dialog"
+            aria-modal="true"
             aria-label={title}
+            tabIndex={-1}
           >
             <div className="mp-appstore-sheet__head">
               <div>

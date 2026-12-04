@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { motion } from "motion/react";
 import { api } from "../api/client";
 import {
@@ -9,7 +9,6 @@ import {
 } from "../components/BaseControls";
 import { BankLogo, MerchantLogo } from "../components/BrandLogos";
 import { Icon } from "../components/Icons";
-import { PlaidConnectModal } from "../components/PlaidConnectModal";
 import {
   CardDragHandle,
   ExpandableCardSheet,
@@ -19,6 +18,10 @@ import {
   ReorderGridGroup,
   usePersistedCardOrder,
 } from "../components/MotionPatterns";
+
+const PlaidConnectModal = lazy(() =>
+  import("../components/PlaidConnectModal").then((m) => ({ default: m.PlaidConnectModal }))
+);
 import { Modal } from "../components/Shell";
 import {
   CardAppearanceControls,
@@ -144,7 +147,7 @@ export function AccountsView({
       <ReorderGridGroup
         values={orderedIds}
         onReorder={setReorderedIds}
-        style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(310px, 1fr))", gap: 18 }}
+        className="card-auto-grid"
       >
         {orderedItems.map((a) => {
           const neg = toNum(a.current_balance) < 0;
@@ -159,12 +162,21 @@ export function AccountsView({
 
           return (
             <ReorderableSurface key={a.id} id={a.id} variant="card">
-              <motion.div
+              <motion.article
                 layoutId={cardLayoutId}
                 transition={{ type: "spring", stiffness: 410, damping: 33 }}
                 className="card card--pad"
                 style={{ cursor: "pointer", display: "flex", flexDirection: "column", height: "100%" }}
+                role="button"
+                tabIndex={0}
+                aria-label={`${a.name} account`}
                 onClick={() => setDetailId(a.id)}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    setDetailId(a.id);
+                  }
+                }}
               >
                 <div
                   className="acct-wallpaper"
@@ -324,7 +336,7 @@ export function AccountsView({
                     </div>
                   )}
                 </div>
-              </motion.div>
+              </motion.article>
             </ReorderableSurface>
           );
         })}
@@ -416,12 +428,14 @@ export function AccountsView({
       )}
 
       {plaidOpen && (
-        <PlaidConnectModal
-          language={language}
-          onClose={() => setPlaidOpen(false)}
-          onSynced={(msg) => onChanged(msg)}
-          onError={onError}
-        />
+        <Suspense fallback={null}>
+          <PlaidConnectModal
+            language={language}
+            onClose={() => setPlaidOpen(false)}
+            onSynced={(msg) => onChanged(msg)}
+            onError={onError}
+          />
+        </Suspense>
       )}
     </div>
   );

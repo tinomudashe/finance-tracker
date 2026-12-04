@@ -6,13 +6,12 @@ const apiTarget = process.env.VITE_API_PROXY_TARGET || "http://localhost:8000";
 export default defineConfig({
   plugins: [react()],
   build: {
-    chunkSizeWarningLimit: 1400,
+    chunkSizeWarningLimit: 650,
     rollupOptions: {
       output: {
         manualChunks: {
           react: ["react", "react-dom"],
           ui: ["motion", "@base-ui/react"],
-          dicebear: ["@dicebear/core", "@dicebear/collection"],
         },
       },
     },

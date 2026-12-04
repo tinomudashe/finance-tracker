@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { api } from "../api/client";
-import { buildDiceBearDataUri, DICEBEAR_STYLES } from "../components/Avatar";
+import { DICEBEAR_STYLES, useDiceBearUri } from "../components/Avatar";
 import { BaseInput, PasswordInput, SegmentedTabs } from "../components/BaseControls";
 import { ClerkPortalEmbed, useClerkBridge } from "../components/ClerkPortal";
 import { Icon } from "../components/Icons";
@@ -43,6 +43,52 @@ function SmoothAuthBody({ children }: { children: React.ReactNode }) {
         {children}
       </div>
     </div>
+  );
+}
+
+function AuthAvatarPreviewBtn({
+  styleId,
+  label,
+  seed,
+  active,
+  onSelect,
+}: {
+  styleId: string;
+  label: string;
+  seed: string;
+  active: boolean;
+  onSelect: () => void;
+}) {
+  const uri = useDiceBearUri({ styleId, seed, bg: "0352ff", size: 72 });
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      onClick={onSelect}
+      style={{
+        minHeight: 48,
+        padding: 6,
+        borderRadius: "var(--r-sm)",
+        border: active ? "2px solid var(--blue-600)" : "1px solid var(--border)",
+        background: "var(--surface-2)",
+        display: "grid",
+        placeItems: "center",
+      }}
+    >
+      <img
+        src={uri}
+        alt={label}
+        loading="lazy"
+        decoding="async"
+        style={{
+          width: 38,
+          height: 38,
+          borderRadius: "50%",
+          display: "block",
+        }}
+      />
+    </button>
   );
 }
 
@@ -194,51 +240,17 @@ export function AuthView({ onAuth }: { onAuth: (u: User) => void }) {
                     </div>
                     <div className="field">
                       <label>Choose Avatar Style</label>
-                      <div
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "repeat(6, 1fr)",
-                          gap: 8,
-                        }}
-                      >
-                        {DICEBEAR_STYLES.slice(0, 6).map((s) => {
-                          const uri = buildDiceBearDataUri({
-                            styleId: s.id,
-                            seed: previewSeed,
-                            bg: "0352ff",
-                            size: 72,
-                          });
-                          const active = avatarStyle === s.id;
-                          return (
-                            <button
-                              key={s.id}
-                              type="button"
-                              title={s.label}
-                              onClick={() => setAvatarStyle(s.id)}
-                              style={{
-                                padding: 6,
-                                borderRadius: "var(--r-sm)",
-                                border: active
-                                  ? "2px solid var(--blue-600)"
-                                  : "1px solid var(--border)",
-                                background: "var(--surface-2)",
-                                display: "grid",
-                                placeItems: "center",
-                              }}
-                            >
-                              <img
-                                src={uri}
-                                alt={s.label}
-                                style={{
-                                  width: 38,
-                                  height: 38,
-                                  borderRadius: "50%",
-                                  display: "block",
-                                }}
-                              />
-                            </button>
-                          );
-                        })}
+                      <div className="auth-avatar-strip">
+                        {DICEBEAR_STYLES.slice(0, 6).map((s) => (
+                          <AuthAvatarPreviewBtn
+                            key={s.id}
+                            styleId={s.id}
+                            label={s.label}
+                            seed={previewSeed}
+                            active={avatarStyle === s.id}
+                            onSelect={() => setAvatarStyle(s.id)}
+                          />
+                        ))}
                       </div>
                     </div>
                   </>

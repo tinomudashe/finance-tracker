@@ -1,23 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { api, hasAccessToken, setAccessToken } from "./api/client";
 import { AppToastProvider, BaseScrollArea, showAppToast } from "./components/BaseControls";
 import { useClerkBridge } from "./components/ClerkPortal";
-import { MotionTooltipProvider, WorkspaceSkeleton } from "./components/MotionPatterns";
+import { MotionTooltipProvider, ReportsSkeleton, WorkspaceSkeleton } from "./components/MotionPatterns";
 import { PlaidOAuthRedirectHandler } from "./components/PlaidConnectModal";
-import { HeaderBar, TopNav } from "./components/Shell";
+import { BottomTabBar, HeaderBar, TopNav } from "./components/Shell";
 import {
   HeaderPatternProvider,
   resolveHeaderPatternCss,
   resolveWallpaperCss,
 } from "./components/Wallpapers";
-import { AccountsView } from "./features/AccountsView";
-import { AuthView } from "./features/AuthView";
-import { BudgetsView } from "./features/BudgetsView";
-import { DashboardView } from "./features/DashboardView";
-import { ReportsView } from "./features/ReportsView";
-import { NotificationsDrawer, SettingsView } from "./features/SettingsView";
-import { TransactionFormModal, TransactionsView } from "./features/TransactionsView";
+import { BP_MD, useMediaQuery } from "./hooks/useMediaQuery";
 import type {
   Account,
   BudgetUtilization,
@@ -30,6 +24,34 @@ import type {
   User,
 } from "./types";
 
+const AuthView = lazy(() =>
+  import("./features/AuthView").then((m) => ({ default: m.AuthView }))
+);
+const DashboardView = lazy(() =>
+  import("./features/DashboardView").then((m) => ({ default: m.DashboardView }))
+);
+const TransactionsView = lazy(() =>
+  import("./features/TransactionsView").then((m) => ({ default: m.TransactionsView }))
+);
+const TransactionFormModal = lazy(() =>
+  import("./features/TransactionsView").then((m) => ({ default: m.TransactionFormModal }))
+);
+const AccountsView = lazy(() =>
+  import("./features/AccountsView").then((m) => ({ default: m.AccountsView }))
+);
+const BudgetsView = lazy(() =>
+  import("./features/BudgetsView").then((m) => ({ default: m.BudgetsView }))
+);
+const ReportsView = lazy(() =>
+  import("./features/ReportsView").then((m) => ({ default: m.ReportsView }))
+);
+const SettingsView = lazy(() =>
+  import("./features/SettingsView").then((m) => ({ default: m.SettingsView }))
+);
+const NotificationsDrawer = lazy(() =>
+  import("./features/SettingsView").then((m) => ({ default: m.NotificationsDrawer }))
+);
+
 export default function App() {
   const {
     enabled: clerkEnabled,
@@ -38,6 +60,9 @@ export default function App() {
     clerkUserId,
     signOutClerk,
   } = useClerkBridge();
+  const isDesktop = useMediaQuery(BP_MD, true);
+  const scrollViewportRef = useRef<HTMLDivElement | null>(null);
+
   const [user, setUser] = useState<User | null>(null);
   const [booting, setBooting] = useState(true);
   const [authSyncError, setAuthSyncError] = useState<string | null>(null);
@@ -126,16 +151,16 @@ export default function App() {
               setUser(u);
               setAuthSyncError(null);
             }
-            } catch (err) {
-              if (!cancelled) {
-                setUser(null);
-                const detail =
-                  err instanceof Error && err.message && !err.message.startsWith("Request failed")
-                    ? err.message
-                    : "Unable to connect to your account right now. Please try again.";
-                setAuthSyncError(detail);
-              }
+          } catch (err) {
+            if (!cancelled) {
+              setUser(null);
+              const detail =
+                err instanceof Error && err.message && !err.message.startsWith("Request failed")
+                  ? err.message
+                  : "Unable to connect to your account right now. Please try again.";
+              setAuthSyncError(detail);
             }
+          }
         } finally {
           if (!cancelled) setBooting(false);
         }
@@ -189,7 +214,6 @@ export default function App() {
     }
   }, [user, refreshWorkspace]);
 
-  // Live bank activity: periodically pull dynamic transactions and toast fresh notifications
   const seenNotifIds = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (seenNotifIds.current === null && notifications.length >= 0 && summary) {
@@ -231,6 +255,7 @@ export default function App() {
   const go = (r: RouteId) => {
     setRoute(r);
     localStorage.setItem("ft_route", r);
+    scrollViewportRef.current?.scrollTo?.({ top: 0 });
   };
 
   const handleGlobalSearch = (q: string) => {
@@ -297,7 +322,14 @@ export default function App() {
                     <p className="ft-portal-subtitle" style={{ marginBottom: 20 }}>
                       {authSyncError}
                     </p>
-                    <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: 10,
+                        justifyContent: "center",
+                        flexWrap: "wrap",
+                      }}
+                    >
                       <button
                         type="button"
                         className="btn btn--primary"
@@ -315,7 +347,9 @@ export default function App() {
                 <WorkspaceSkeleton />
               )
             ) : (
-              <AuthView onAuth={(u) => setUser(u)} />
+              <Suspense fallback={<WorkspaceSkeleton />}>
+                <AuthView onAuth={(u) => setUser(u)} />
+              </Suspense>
             )
           ) : !summary ? (
             <WorkspaceSkeleton />
@@ -339,144 +373,156 @@ export default function App() {
                 onGoSettings={() => go("settings")}
                 onLogout={handleLogout}
               />
-              <TopNav route={route} go={go} language={user.preferences?.language} />
+              {isDesktop && <TopNav route={route} go={go} language={user.preferences?.language} />}
 
-            <div className="main">
-              <BaseScrollArea
-                className="bui-scroll-flex"
-                fadeEdges={false}
-                viewportClassName="scroll"
-              >
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={route}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -4 }}
-                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                  >
-                    {route === "dashboard" && (
-                      <DashboardView
-                        user={user}
-                        summary={summary}
-                        accounts={accounts}
-                        allTransactions={transactions}
-                        wallpaperCss={wallpaperCss}
-                        go={go}
-                        openAddTx={() => setTxModal("new")}
-                      />
-                    )}
-                    {route === "transactions" && (
-                      <TransactionsView
-                        transactions={transactions}
-                        accounts={accounts}
-                        categories={categories}
-                        currency={currency}
-                        wallpaperCss={wallpaperCss}
-                        refreshKey={refreshTick}
-                        externalSearch={searchQuery}
-                        onExternalSearchChange={setSearchQuery}
-                        onOpenAdd={() => setTxModal("new")}
-                        onChanged={async (msg) => {
-                          await refreshWorkspace();
-                          showToast(msg);
-                        }}
-                        onDuplicate={async (t) => {
-                          await api.duplicateTransaction(t.id);
-                          await refreshWorkspace();
-                          showToast("Transaction duplicated");
-                        }}
-                        onDelete={async (t) => {
-                          await api.deleteTransaction(t.id);
-                          await refreshWorkspace();
-                          showToast("Transaction deleted");
-                        }}
-                        onImported={async (msg) => {
-                          await refreshWorkspace();
-                          showToast(msg);
-                        }}
-                      />
-                    )}
-                    {route === "accounts" && (
-                      <AccountsView
-                        accounts={accounts}
-                        transactions={transactions}
-                        currency={currency}
-                        language={user.preferences?.language || "en"}
-                        wallpaperCss={wallpaperCss}
-                        onChanged={async (msg) => {
-                          await refreshWorkspace();
-                          showToast(msg);
-                        }}
-                        onError={showErrorToast}
-                      />
-                    )}
-                    {route === "budgets" && (
-                      <BudgetsView
-                        budgets={budgets}
-                        categories={categories}
-                        transactions={transactions}
-                        currency={currency}
-                        wallpaperCss={wallpaperCss}
-                        onChanged={async (msg) => {
-                          await refreshWorkspace();
-                          showToast(msg);
-                        }}
-                        onError={showErrorToast}
-                      />
-                    )}
-                    {route === "reports" && (
-                      <ReportsView
-                        currency={currency}
-                        wallpaperCss={wallpaperCss}
-                        toast={showToast}
-                        onError={showErrorToast}
-                      />
-                    )}
-                    {route === "settings" && (
-                      <SettingsView
-                        user={user}
-                        categories={categories}
-                        notifications={notifications}
-                        onUserUpdated={(u, msg) => {
-                          setUser(u);
-                          if (msg) showToast(msg);
-                        }}
-                        onCategoriesChanged={async (msg) => {
-                          await refreshWorkspace();
-                          showToast(msg);
-                        }}
-                        onError={showErrorToast}
-                      />
-                    )}
-                  </motion.div>
-                </AnimatePresence>
-              </BaseScrollArea>
+              <main className="main">
+                <BaseScrollArea
+                  className="bui-scroll-flex"
+                  fadeEdges={false}
+                  viewportRef={scrollViewportRef}
+                  viewportClassName="scroll"
+                >
+                  <Suspense fallback={<ReportsSkeleton />}>
+                    <AnimatePresence mode="wait">
+                      <motion.div
+                        key={route}
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                      >
+                        {route === "dashboard" && (
+                          <DashboardView
+                            user={user}
+                            summary={summary}
+                            accounts={accounts}
+                            allTransactions={transactions}
+                            wallpaperCss={wallpaperCss}
+                            go={go}
+                            openAddTx={() => setTxModal("new")}
+                          />
+                        )}
+                        {route === "transactions" && (
+                          <TransactionsView
+                            transactions={transactions}
+                            accounts={accounts}
+                            categories={categories}
+                            currency={currency}
+                            wallpaperCss={wallpaperCss}
+                            refreshKey={refreshTick}
+                            scrollContainerRef={scrollViewportRef}
+                            externalSearch={searchQuery}
+                            onExternalSearchChange={setSearchQuery}
+                            onOpenAdd={() => setTxModal("new")}
+                            onChanged={async (msg) => {
+                              await refreshWorkspace();
+                              showToast(msg);
+                            }}
+                            onDuplicate={async (t) => {
+                              await api.duplicateTransaction(t.id);
+                              await refreshWorkspace();
+                              showToast("Transaction duplicated");
+                            }}
+                            onDelete={async (t) => {
+                              await api.deleteTransaction(t.id);
+                              await refreshWorkspace();
+                              showToast("Transaction deleted");
+                            }}
+                            onImported={async (msg) => {
+                              await refreshWorkspace();
+                              showToast(msg);
+                            }}
+                          />
+                        )}
+                        {route === "accounts" && (
+                          <AccountsView
+                            accounts={accounts}
+                            transactions={transactions}
+                            currency={currency}
+                            language={user.preferences?.language || "en"}
+                            wallpaperCss={wallpaperCss}
+                            onChanged={async (msg) => {
+                              await refreshWorkspace();
+                              showToast(msg);
+                            }}
+                            onError={showErrorToast}
+                          />
+                        )}
+                        {route === "budgets" && (
+                          <BudgetsView
+                            budgets={budgets}
+                            categories={categories}
+                            transactions={transactions}
+                            currency={currency}
+                            wallpaperCss={wallpaperCss}
+                            onChanged={async (msg) => {
+                              await refreshWorkspace();
+                              showToast(msg);
+                            }}
+                            onError={showErrorToast}
+                          />
+                        )}
+                        {route === "reports" && (
+                          <ReportsView
+                            currency={currency}
+                            wallpaperCss={wallpaperCss}
+                            toast={showToast}
+                            onError={showErrorToast}
+                          />
+                        )}
+                        {route === "settings" && (
+                          <SettingsView
+                            user={user}
+                            categories={categories}
+                            notifications={notifications}
+                            onUserUpdated={(u, msg) => {
+                              setUser(u);
+                              if (msg) showToast(msg);
+                            }}
+                            onCategoriesChanged={async (msg) => {
+                              await refreshWorkspace();
+                              showToast(msg);
+                            }}
+                            onError={showErrorToast}
+                          />
+                        )}
+                      </motion.div>
+                    </AnimatePresence>
+                  </Suspense>
+                </BaseScrollArea>
+              </main>
+
+              {!isDesktop && (
+                <BottomTabBar route={route} go={go} language={user.preferences?.language} />
+              )}
+
+              {txModal && (
+                <Suspense fallback={null}>
+                  <TransactionFormModal
+                    accounts={accounts}
+                    categories={categories}
+                    currency={currency}
+                    initial={txModal === "new" ? null : txModal}
+                    onClose={() => setTxModal(null)}
+                    onSaved={async (msg) => {
+                      setTxModal(null);
+                      await refreshWorkspace();
+                      showToast(msg);
+                    }}
+                  />
+                </Suspense>
+              )}
+
+              {notifOpen && (
+                <Suspense fallback={null}>
+                  <NotificationsDrawer
+                    notifications={notifications}
+                    onClose={() => setNotifOpen(false)}
+                  />
+                </Suspense>
+              )}
             </div>
-
-            {txModal && (
-              <TransactionFormModal
-                accounts={accounts}
-                categories={categories}
-                currency={currency}
-                initial={txModal === "new" ? null : txModal}
-                onClose={() => setTxModal(null)}
-                onSaved={async (msg) => {
-                  setTxModal(null);
-                  await refreshWorkspace();
-                  showToast(msg);
-                }}
-              />
-            )}
-
-            {notifOpen && (
-              <NotificationsDrawer
-                notifications={notifications}
-                onClose={() => setNotifOpen(false)}
-              />
-            )}
-          </div>
-        )}
+          )}
         </MotionTooltipProvider>
       </HeaderPatternProvider>
     </AppToastProvider>
