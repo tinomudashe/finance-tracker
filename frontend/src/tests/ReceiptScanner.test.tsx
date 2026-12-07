@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { MotionTooltipProvider } from "../components/MotionPatterns";
 import {
-  buildReceiptCsv,
   getConfidenceTier,
   parseReceiptAmount,
   parseReceiptDateToIso,
@@ -110,8 +109,8 @@ const SAMPLE_EXTRACT: ReceiptExtractResponse = {
   suggested_category_name: "Groceries",
 };
 
-describe("Receipt parsing & CSV formatting helpers", () => {
-  it("normalizes EU/US totals, dates, confidence tiers, and CSV rows", () => {
+describe("Receipt parsing & confidence tier helpers", () => {
+  it("normalizes EU/US totals, dates, and native confidence tiers", () => {
     expect(parseReceiptAmount("42,50 PLN")).toBe("42.50");
     expect(parseReceiptAmount("1 240,99")).toBe("1240.99");
     expect(parseReceiptAmount("$1,234.56")).toBe("1234.56");
@@ -121,24 +120,30 @@ describe("Receipt parsing & CSV formatting helpers", () => {
     expect(parseReceiptDateToIso("07.12.2026")).toBe("2026-12-07");
     expect(parseReceiptDateToIso("2026-05-28")).toBe("2026-05-28");
 
-    expect(getConfidenceTier(0.95, true)).toEqual({ tier: "high", label: "95%" });
-    expect(getConfidenceTier(0.62, true)).toEqual({ tier: "med", label: "62%" });
-    expect(getConfidenceTier(0.25, true)).toEqual({ tier: "low", label: "25%" });
-    expect(getConfidenceTier(0.99, false)).toEqual({ tier: "low", label: "Missing" });
-
-    const csv = buildReceiptCsv({
-      company: "Cafe, Inc.",
-      date: "15/03/2024",
-      address: "Main St",
-      total: "42,50",
-      locale: "pl",
-      confidences: { company: 0.99, date: 0.85, address: 0.7, total: 0.98 },
+    expect(getConfidenceTier(0.95, true)).toEqual({
+      tier: "high",
+      label: "Verified",
+      badgeClass: "badge badge--blue",
     });
-    expect(csv).toContain('"Cafe, Inc.",15/03/2024,Main St,"42,50",pl');
+    expect(getConfidenceTier(0.62, true)).toEqual({
+      tier: "med",
+      label: "Check",
+      badgeClass: "badge badge--outline-blue",
+    });
+    expect(getConfidenceTier(0.25, true)).toEqual({
+      tier: "low",
+      label: "Review",
+      badgeClass: "badge badge--black",
+    });
+    expect(getConfidenceTier(0.99, false)).toEqual({
+      tier: "low",
+      label: "Missing",
+      badgeClass: "badge badge--black",
+    });
   });
 });
 
-describe("ReceiptScannerStudio scanning animation, overlays, exports & history", () => {
+describe("ReceiptScannerStudio simplified auto-scan, hollow overlays & ledger save", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.restoreAllMocks();
@@ -160,13 +165,8 @@ describe("ReceiptScannerStudio scanning animation, overlays, exports & history",
     }
   });
 
-  it("transitions smoothly from upload -> laser scanning -> editable collected fields & SVG overlays -> Save & History", async () => {
-    const healthSpy = vi.spyOn(api, "getReceiptHealth").mockResolvedValue({
-      status: "ok",
-      device: "cuda",
-      models: { pl: { model_type: "tiny_context_bigru" } },
-      latency_ms: 142,
-    });
+  it("auto-scans on upload -> renders hollow SVG overlays & zero-tint badges -> saves transaction & history", async () => {
+    const healthSpy = vi.spyOn(api, "getReceiptHealth");
 
     let resolveExtract!: (val: ReceiptExtractResponse) => void;
     const extractSpy = vi.spyOn(api, "extractReceipt").mockImplementation(
@@ -194,12 +194,6 @@ describe("ReceiptScannerStudio scanning animation, overlays, exports & history",
       created_at: "2026-12-07T00:00:00Z",
     });
 
-    const writeClipboard = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText: writeClipboard },
-    });
-
     const onSaved = vi.fn();
     render(
       <MotionTooltipProvider>
@@ -212,20 +206,13 @@ describe("ReceiptScannerStudio scanning animation, overlays, exports & history",
       </MotionTooltipProvider>
     );
 
-    // 1. Live GPU health status pill loads
-    await waitFor(() => {
-      expect(screen.getByTestId("receipt-health-pill")).toHaveTextContent(/GPU Ready · CUDA/i);
-    });
-    expect(healthSpy).toHaveBeenCalledTimes(1);
+    // 1. No technical chrome, GPU health pill, or advanced customization options rendered
+    expect(healthSpy).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("receipt-health-pill")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Advanced Extraction Options/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/EasyOCR|TinyContextBiGRU|Modal/i)).not.toBeInTheDocument();
 
-    // 2. Toggle advanced options disclosure
-    const advBtn = screen.getByRole("button", { name: /Advanced Extraction Options/i });
-    expect(advBtn).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(advBtn);
-    expect(advBtn).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText(/Enhance Photo/i)).toBeInTheDocument();
-
-    // 3. Select receipt file -> preview shown
+    // 2. Select receipt file -> auto-scans immediately with optimal defaults
     const fileInput = screen.getByTestId("receipt-file-input") as HTMLInputElement;
     const mockFile = new File(["jpeg-data"], "biedronka.jpg", { type: "image/jpeg" });
     fireEvent.change(fileInput, { target: { files: [mockFile] } });
@@ -233,17 +220,18 @@ describe("ReceiptScannerStudio scanning animation, overlays, exports & history",
     const previewImg = screen.getByAltText("biedronka.jpg") as HTMLImageElement;
     expect(previewImg.src).toContain("blob:mock-receipt-preview");
 
-    // 4. Start extraction -> active laser scanning overlay & cold-start progress status shown
-    const extractBtn = screen.getByRole("button", { name: /Extract Receipt/i });
-    fireEvent.click(extractBtn);
-
     expect(extractSpy).toHaveBeenCalledTimes(1);
+    expect(extractSpy).toHaveBeenCalledWith(mockFile, {
+      locale: "pl",
+      preprocess: true,
+      tight_bounds: true,
+      include_boxes: true,
+    });
     expect(screen.getByTestId("receipt-scan-overlay")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(/Modal T4 GPU/i);
-    // Clear button disabled while scan is running (prevents duplicate submits)
+    expect(screen.getByRole("status")).toHaveTextContent(/Reading your receipt/i);
     expect(screen.getByRole("button", { name: /Clear/i })).toBeDisabled();
 
-    // 5. Resolve Modal response -> lock-on animation -> Collected Information & SVG overlays
+    // 3. Resolve response -> Collected Details & hollow SVG overlays
     await act(async () => {
       resolveExtract(SAMPLE_EXTRACT);
     });
@@ -252,36 +240,40 @@ describe("ReceiptScannerStudio scanning animation, overlays, exports & history",
       expect(screen.getByTestId("receipt-collected-panel")).toBeInTheDocument();
     });
 
-    // Confidence badges reflect green (>=80%), amber (40-79%), red (<40%)
-    expect(screen.getByTestId("conf-badge-company")).toHaveClass("receipt-conf-badge--high");
-    expect(screen.getByTestId("conf-badge-date")).toHaveClass("receipt-conf-badge--med");
-    expect(screen.getByTestId("conf-badge-address")).toHaveClass("receipt-conf-badge--low");
-    expect(screen.getByTestId("conf-badge-total")).toHaveClass("receipt-conf-badge--high");
+    // No export buttons rendered
+    expect(screen.queryByRole("button", { name: /Copy JSON/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Download JSON/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Download CSV/i })).not.toBeInTheDocument();
 
-    // Proportional SVG overlay boxes render (4 entity boxes, OTHER hidden by default)
+    // Native FinanceTrace zero-tint badges
+    expect(screen.getByTestId("conf-badge-company")).toHaveClass("badge", "badge--blue");
+    expect(screen.getByTestId("conf-badge-company")).toHaveTextContent("Verified");
+    expect(screen.getByTestId("conf-badge-date")).toHaveClass("badge", "badge--outline-blue");
+    expect(screen.getByTestId("conf-badge-date")).toHaveTextContent("Check");
+    expect(screen.getByTestId("conf-badge-address")).toHaveClass("badge", "badge--black");
+    expect(screen.getByTestId("conf-badge-address")).toHaveTextContent("Review");
+    expect(screen.getByTestId("conf-badge-total")).toHaveClass("badge", "badge--blue");
+    expect(screen.getByTestId("conf-badge-total")).toHaveTextContent("Verified");
+
+    // Hollow SVG overlay boxes render (4 entity boxes, OTHER hidden)
     const svg = screen.getByTestId("receipt-svg-overlay");
     expect(svg).toHaveAttribute("viewBox", "0 0 700 900");
-    expect(svg.querySelectorAll("rect").length).toBe(4);
+    const rects = svg.querySelectorAll("rect");
+    expect(rects.length).toBe(4);
+    rects.forEach((r) => expect(r).toHaveAttribute("fill", "none"));
 
     // Bidirectional hover: hovering TOTAL box highlights Total field card & shows token pill
     const totalRect = svg.querySelector('rect[data-label="TOTAL"]')!;
     fireEvent.mouseEnter(totalRect);
     expect(screen.getByTestId("receipt-box-pill")).toHaveTextContent("42,50");
-    const totalCard = screen.getByLabelText("Total Amount").closest(".receipt-field-card");
+    const totalCard = screen.getByLabelText("Total").closest(".receipt-field-card");
     expect(totalCard).toHaveClass("receipt-field-card--highlighted");
 
-    // Copy JSON action works
-    fireEvent.click(screen.getByRole("button", { name: /Copy JSON/i }));
-    await waitFor(() => {
-      expect(writeClipboard).toHaveBeenCalledTimes(1);
-    });
-    expect(writeClipboard.mock.calls[0][0]).toContain("Biedronka Market");
+    // 4. Edit Merchant & save transaction into FinanceTrace ledger
+    const merchantInput = screen.getByLabelText("Merchant");
+    fireEvent.change(merchantInput, { target: { value: "Biedronka #120" } });
 
-    // Edit company & save as transaction into FinanceTrace ledger
-    const companyInput = screen.getByLabelText("Company / Merchant");
-    fireEvent.change(companyInput, { target: { value: "Biedronka #120" } });
-
-    fireEvent.click(screen.getByRole("button", { name: /Save as Transaction/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Save Transaction/i }));
     await waitFor(() => {
       expect(createTxSpy).toHaveBeenCalledWith({
         account_id: "acc-1",
@@ -297,5 +289,48 @@ describe("ReceiptScannerStudio scanning animation, overlays, exports & history",
     // Recent Scans history persisted in localStorage
     const savedRaw = localStorage.getItem("ft_receipt_scans_v1");
     expect(savedRaw).toContain("Biedronka Market");
+  });
+
+  it("switches locale cleanly to re-extract and shows Retry Scan on extraction failure", async () => {
+    const extractSpy = vi
+      .spyOn(api, "extractReceipt")
+      .mockRejectedValueOnce(new Error("Temporary receipt scan error"))
+      .mockResolvedValueOnce({ ...SAMPLE_EXTRACT, locale: "en" });
+
+    render(
+      <MotionTooltipProvider>
+        <ReceiptScannerStudio
+          accounts={ACCOUNTS}
+          categories={CATEGORIES}
+          currency="USD"
+          onSaved={vi.fn()}
+        />
+      </MotionTooltipProvider>
+    );
+
+    const fileInput = screen.getByTestId("receipt-file-input") as HTMLInputElement;
+    const mockFile = new File(["jpeg-data"], "receipt.jpg", { type: "image/jpeg" });
+    fireEvent.change(fileInput, { target: { files: [mockFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByText("Temporary receipt scan error")).toBeInTheDocument();
+    });
+    expect(screen.getByRole("button", { name: /Retry Scan/i })).toBeInTheDocument();
+
+    // Switching format to English automatically re-scans the uploaded file
+    fireEvent.click(screen.getByRole("tab", { name: "English" }));
+
+    await waitFor(() => {
+      expect(extractSpy).toHaveBeenCalledTimes(2);
+    });
+    expect(extractSpy).toHaveBeenLastCalledWith(mockFile, {
+      locale: "en",
+      preprocess: true,
+      tight_bounds: true,
+      include_boxes: true,
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("receipt-collected-panel")).toBeInTheDocument();
+    });
   });
 });
