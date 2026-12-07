@@ -23,6 +23,7 @@ export function DashboardView({
   wallpaperCss,
   go,
   openAddTx,
+  openScanReceipt,
 }: {
   user: User;
   summary: DashboardSummary;
@@ -31,6 +32,7 @@ export function DashboardView({
   wallpaperCss?: string;
   go: (r: RouteId) => void;
   openAddTx: () => void;
+  openScanReceipt?: () => void;
 }) {
   const [statModal, setStatModal] = useState<string | null>(null);
   const currency = user.preferences?.currency || "USD";
@@ -103,6 +105,13 @@ export function DashboardView({
         title={`${t.welcomeBack}, ${firstName}`}
         subtitle={summary.reference_month}
         wallpaperCss={wallpaperCss}
+        rightSlot={
+          openScanReceipt ? (
+            <button type="button" className="btn btn--ghost btn--sm" onClick={openScanReceipt}>
+              <Icon name="scan" /> Scan Receipt
+            </button>
+          ) : undefined
+        }
       >
         <button className="btn btn--primary" onClick={openAddTx}>
           <Icon name="plus" /> {t.addTransaction}

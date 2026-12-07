@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -435,3 +435,42 @@ class PlaidSyncResponse(BaseModel):
     transactions_modified: int
     transactions_removed: int
     status_note: Optional[str] = None
+
+
+# ---------- AI Receipt Extraction ----------
+class ReceiptBoxRead(BaseModel):
+    text: str
+    bbox: list[float]
+    ocr_conf: float
+    pred_label: str
+    pred_prob: float
+    probs: dict[str, float] = {}
+
+
+class ReceiptConfidencesRead(BaseModel):
+    company: Optional[float] = None
+    date: Optional[float] = None
+    address: Optional[float] = None
+    total: Optional[float] = None
+
+
+class ReceiptHealthResponse(BaseModel):
+    status: Literal["ok", "warming", "offline"]
+    device: Optional[str] = None
+    models: dict[str, Any] = {}
+    latency_ms: Optional[int] = None
+    detail: Optional[str] = None
+
+
+class ReceiptExtractResponse(BaseModel):
+    company: Optional[str] = None
+    date: Optional[str] = None
+    address: Optional[str] = None
+    total: Optional[str] = None
+    confidences: ReceiptConfidencesRead = ReceiptConfidencesRead()
+    locale: str = "pl"
+    model_type: Optional[str] = None
+    image_size: list[int] = []
+    boxes: list[ReceiptBoxRead] = []
+    suggested_category_id: Optional[uuid.UUID] = None
+    suggested_category_name: Optional[str] = None

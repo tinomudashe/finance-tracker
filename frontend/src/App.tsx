@@ -51,6 +51,9 @@ const SettingsView = lazy(() =>
 const NotificationsDrawer = lazy(() =>
   import("./features/SettingsView").then((m) => ({ default: m.NotificationsDrawer }))
 );
+const ReceiptScannerModal = lazy(() =>
+  import("./features/ReceiptScannerStudio").then((m) => ({ default: m.ReceiptScannerModal }))
+);
 
 export default function App() {
   const {
@@ -83,6 +86,7 @@ export default function App() {
 
   const [txModal, setTxModal] = useState<Transaction | "new" | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [scanModalOpen, setScanModalOpen] = useState(false);
 
   const showToast = useCallback((msg: string) => {
     showAppToast(msg);
@@ -400,6 +404,7 @@ export default function App() {
                             wallpaperCss={wallpaperCss}
                             go={go}
                             openAddTx={() => setTxModal("new")}
+                            openScanReceipt={() => setScanModalOpen(true)}
                           />
                         )}
                         {route === "transactions" && (
@@ -518,6 +523,22 @@ export default function App() {
                   <NotificationsDrawer
                     notifications={notifications}
                     onClose={() => setNotifOpen(false)}
+                  />
+                </Suspense>
+              )}
+
+              {scanModalOpen && (
+                <Suspense fallback={null}>
+                  <ReceiptScannerModal
+                    accounts={accounts}
+                    categories={categories}
+                    currency={currency}
+                    onClose={() => setScanModalOpen(false)}
+                    onSaved={async (msg) => {
+                      setScanModalOpen(false);
+                      await refreshWorkspace();
+                      showToast(msg);
+                    }}
                   />
                 </Suspense>
               )}

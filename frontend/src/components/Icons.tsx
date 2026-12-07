@@ -60,6 +60,9 @@ export const FLATICON_CLASSES: Record<string, string> = {
   grip: "fi-sr-grip-dots-vertical",
   layers: "fi-rr-apps",
   refresh: "fi-rr-arrows-repeat",
+  camera: "fi-rr-camera",
+  scan: "fi-rr-expand",
+  cpu: "fi-rr-microchip",
 };
 
 /**

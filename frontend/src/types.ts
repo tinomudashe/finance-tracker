@@ -252,3 +252,57 @@ export interface CSVImportPreviewResponse {
   sample_rows: CSVPreviewRow[];
   total_rows: number;
 }
+
+export type ReceiptLocale = "pl" | "en";
+
+export interface ReceiptBox {
+  text: string;
+  bbox: [number, number, number, number] | number[];
+  ocr_conf: number;
+  pred_label: "OTHER" | "COMPANY" | "DATE" | "ADDRESS" | "TOTAL" | string;
+  pred_prob: number;
+  probs: Record<string, number>;
+}
+
+export interface ReceiptConfidences {
+  company: number | null;
+  date: number | null;
+  address: number | null;
+  total: number | null;
+}
+
+export interface ReceiptHealthResponse {
+  status: "ok" | "warming" | "offline";
+  device: string | null;
+  models: Record<string, { model_type?: string; meta?: Record<string, unknown> }>;
+  latency_ms: number | null;
+  detail?: string | null;
+}
+
+export interface ReceiptExtractResponse {
+  company: string | null;
+  date: string | null;
+  address: string | null;
+  total: string | null;
+  confidences: ReceiptConfidences;
+  locale: ReceiptLocale | string;
+  model_type: string | null;
+  image_size: [number, number] | number[];
+  boxes: ReceiptBox[];
+  suggested_category_id: string | null;
+  suggested_category_name: string | null;
+}
+
+export interface SavedReceiptScan {
+  id: string;
+  scannedAt: string;
+  fileName: string;
+  thumbnailDataUrl: string | null;
+  edited: {
+    company: string;
+    date: string;
+    address: string;
+    total: string;
+  };
+  result: ReceiptExtractResponse;
+}

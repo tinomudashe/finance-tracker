@@ -11,6 +11,9 @@ import type {
   PlaidStatusResponse,
   PlaidSyncResponse,
   Preferences,
+  ReceiptExtractResponse,
+  ReceiptHealthResponse,
+  ReceiptLocale,
   ReportAnalyticsSummary,
   ReportRecord,
   Transaction,
@@ -413,4 +416,27 @@ export const api = {
     }>("/api/plaid/sync-all", { method: "POST" }),
   disconnectPlaidItem: (plaidItemId: string) =>
     request<void>(`/api/plaid/items/${plaidItemId}`, { method: "DELETE" }),
+
+  // AI Receipt Extraction (Modal T4 GPU proxy)
+  getReceiptHealth: () => request<ReceiptHealthResponse>("/api/receipts/health"),
+  extractReceipt: (
+    file: File,
+    opts: {
+      locale: ReceiptLocale;
+      preprocess: boolean;
+      tight_bounds: boolean;
+      include_boxes: boolean;
+    }
+  ) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("locale", opts.locale);
+    fd.append("preprocess", opts.preprocess ? "true" : "false");
+    fd.append("tight_bounds", opts.tight_bounds ? "true" : "false");
+    fd.append("include_boxes", opts.include_boxes ? "true" : "false");
+    return request<ReceiptExtractResponse>("/api/receipts/extract", {
+      method: "POST",
+      body: fd,
+    });
+  },
 };

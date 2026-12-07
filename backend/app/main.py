@@ -24,6 +24,7 @@ from app.routers import (  # noqa: E402
     csv_import,
     dashboard,
     plaid,
+    receipts,
     reports,
     transactions,
     users,
@@ -117,5 +118,6 @@ app.include_router(transactions.router, prefix="/api")
 app.include_router(budgets.router, prefix="/api")
 app.include_router(dashboard.router, prefix="/api")
 app.include_router(plaid.router, prefix="/api")
+app.include_router(receipts.router, prefix="/api")
 app.include_router(reports.router, prefix="/api")
 app.include_router(csv_import.router, prefix="/api")

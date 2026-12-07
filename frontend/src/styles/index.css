@@ -3089,3 +3089,498 @@ button {
     bottom: calc(74px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+
+/* ============================================================
+   AI Receipt Scanner Studio (EasyOCR + TinyContextBiGRU)
+   Laser Scan Animation -> Collected Information + SVG Overlays
+   Zero Drop-Shadows · Royal Blue (#0352FF) & Carbon Black Chrome
+   ============================================================ */
+
+.receipt-studio {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.receipt-topbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+@media (min-width: 720px) {
+  .receipt-topbar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.receipt-health-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.receipt-health-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 13px;
+  border-radius: var(--r-pill);
+  border: 1.5px solid var(--border-ink);
+  background: var(--surface-2);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.receipt-health-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.receipt-health-pill--ok .receipt-health-dot {
+  background: #16a34a;
+}
+.receipt-health-pill--warming .receipt-health-dot {
+  background: #d97706;
+}
+.receipt-health-pill--offline .receipt-health-dot {
+  background: #dc2626;
+}
+
+.receipt-locale-wrap {
+  width: 100%;
+}
+@media (min-width: 720px) {
+  .receipt-locale-wrap {
+    width: 340px;
+  }
+}
+
+.receipt-advanced-box {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.receipt-advanced-toggle {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+}
+.receipt-advanced-toggle:hover {
+  color: var(--blue-600);
+}
+.receipt-advanced-body {
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.receipt-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.receipt-toggle-row input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--blue-600);
+  flex-shrink: 0;
+}
+
+.receipt-dropzone {
+  border: 1.5px dashed var(--border-ink);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  padding: 34px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+.receipt-dropzone.dragover {
+  border-style: solid;
+  border-color: var(--blue-600);
+  background: var(--surface);
+}
+.receipt-dropzone__icon {
+  font-size: 32px;
+  color: var(--blue-600);
+}
+.receipt-dropzone__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.receipt-single-stage {
+  max-width: 560px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.receipt-split {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 18px;
+  align-items: start;
+}
+@media (min-width: 960px) {
+  .receipt-split {
+    grid-template-columns: 1.05fr 1fr;
+    gap: 22px;
+  }
+}
+
+.receipt-stage-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 14px;
+}
+
+.receipt-viewport {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.receipt-image-frame {
+  position: relative;
+  width: 100%;
+  max-height: 500px;
+  border-radius: var(--r-sm);
+  border: 1.5px solid var(--border-ink);
+  background: var(--canvas);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.receipt-preview-img {
+  width: 100%;
+  height: 100%;
+  max-height: 500px;
+  object-fit: contain;
+  display: block;
+}
+
+.receipt-no-thumb {
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+/* Choreographed Laser Scan Overlay */
+.receipt-scan-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  background: rgba(5, 7, 10, 0.22);
+}
+.receipt-scan-overlay--lockon {
+  background: rgba(3, 82, 255, 0.14);
+}
+
+.receipt-scan-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(3, 82, 255, 0.22) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(3, 82, 255, 0.22) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.receipt-scan-beam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--blue-600);
+  border-top: 1px solid #ffffff;
+}
+.receipt-scan-beam::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -28px;
+  height: 28px;
+  background: linear-gradient(to bottom, rgba(3, 82, 255, 0), rgba(3, 82, 255, 0.28));
+}
+
+.receipt-corner {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-color: var(--blue-600);
+  border-style: solid;
+  border-width: 0;
+}
+.receipt-corner--tl {
+  top: 10px;
+  left: 10px;
+  border-top-width: 3px;
+  border-left-width: 3px;
+  border-top-left-radius: 6px;
+}
+.receipt-corner--tr {
+  top: 10px;
+  right: 10px;
+  border-top-width: 3px;
+  border-right-width: 3px;
+  border-top-right-radius: 6px;
+}
+.receipt-corner--bl {
+  bottom: 10px;
+  left: 10px;
+  border-bottom-width: 3px;
+  border-left-width: 3px;
+  border-bottom-left-radius: 6px;
+}
+.receipt-corner--br {
+  bottom: 10px;
+  right: 10px;
+  border-bottom-width: 3px;
+  border-right-width: 3px;
+  border-bottom-right-radius: 6px;
+}
+
+.receipt-scan-hud {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--blue-600);
+  background: rgba(5, 7, 10, 0.88);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.receipt-progress-card {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--r-sm);
+  border: 1.5px solid var(--border-ink);
+  background: var(--surface);
+}
+
+/* Proportional SVG Overlays */
+.receipt-svg-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+}
+
+.receipt-box-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 11px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-ink);
+  background: var(--surface);
+  font-size: 12px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.receipt-box-pill .swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.receipt-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 14px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.receipt-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.receipt-legend__item .swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+
+/* Collected Information Panel & Confidence Badges */
+.receipt-results-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.receipt-fields-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.receipt-field-card {
+  padding: 10px 12px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.receipt-field-card--highlighted {
+  background: var(--surface-2);
+}
+
+.receipt-conf-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--r-pill);
+  font-size: 11.5px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+.receipt-conf-badge--high {
+  background: #dcfce7;
+  color: #14532d;
+  border-color: #16a34a;
+}
+.receipt-conf-badge--med {
+  background: #fef3c7;
+  color: #78350f;
+  border-color: #d97706;
+}
+.receipt-conf-badge--low {
+  background: #fee2e2;
+  color: #7f1d1d;
+  border-color: #dc2626;
+}
+[data-theme="dark"] .receipt-conf-badge--high {
+  background: #052e16;
+  color: #86efac;
+  border-color: #16a34a;
+}
+[data-theme="dark"] .receipt-conf-badge--med {
+  background: #451a03;
+  color: #fcd34d;
+  border-color: #d97706;
+}
+[data-theme="dark"] .receipt-conf-badge--low {
+  background: #450a0a;
+  color: #fca5a5;
+  border-color: #dc2626;
+}
+
+.receipt-ledger-save {
+  padding: 13px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.receipt-export-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Recent Scans History */
+.receipt-history-wrap {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.receipt-history-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.receipt-history-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  flex-shrink: 0;
+  max-width: 240px;
+}
+.receipt-history-chip__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 8px;
+  min-height: 48px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  min-width: 0;
+}
+.receipt-history-chip__btn img,
+.receipt-history-chip__placeholder {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+}
+.receipt-history-chip__del {
+  min-width: 36px;
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--ink-3);
+  display: grid;
+  place-items: center;
+}
+.receipt-history-chip__del:hover {
+  color: var(--blue-600);
+}

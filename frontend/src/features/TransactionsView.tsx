@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useInView } from "motion/react";
 import { api } from "../api/client";
@@ -32,6 +32,10 @@ import type {
   TxType,
 } from "../types";
 import { fmtDate, fmtMoney, toNum } from "../utils/format";
+
+const ReceiptScannerModal = lazy(() =>
+  import("./ReceiptScannerStudio").then((m) => ({ default: m.ReceiptScannerModal }))
+);
 
 const PAGE_SIZE = 12;
 
@@ -74,6 +78,7 @@ export function TransactionsView({
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [confirmDel, setConfirmDel] = useState<Transaction | null>(null);
   const [csvOpen, setCsvOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
 
   // Infinite scroll state (react-infinite-loading)
   const [rows, setRows] = useState<Transaction[]>(() => transactions.slice(0, PAGE_SIZE));
@@ -190,9 +195,14 @@ export function TransactionsView({
         }
         wallpaperCss={wallpaperCss}
         rightSlot={
-          <button className="btn btn--ghost btn--sm" onClick={() => setCsvOpen(true)}>
-            <Icon name="upload" /> Import CSV
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setScanOpen(true)}>
+              <Icon name="scan" /> Scan Receipt
+            </button>
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setCsvOpen(true)}>
+              <Icon name="upload" /> Import CSV
+            </button>
+          </div>
         }
       >
         <button className="btn btn--primary" onClick={onOpenAdd}>
@@ -576,6 +586,21 @@ export function TransactionsView({
             onImported(msg);
           }}
         />
+      )}
+
+      {scanOpen && (
+        <Suspense fallback={null}>
+          <ReceiptScannerModal
+            accounts={accounts}
+            categories={categories}
+            currency={currency}
+            onClose={() => setScanOpen(false)}
+            onSaved={(msg) => {
+              setScanOpen(false);
+              onChanged(msg);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

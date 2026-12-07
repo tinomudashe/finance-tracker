@@ -60,6 +60,10 @@ class Settings(BaseSettings):
     PLAID_REDIRECT_URI: str = ""
     PLAID_WEBHOOK_URL: str = ""
 
+    RECEIPT_API_URL: str = (
+        "https://tinomudashe--receipt-extractor-receiptservice-fastapi-app.us-east.modal.run"
+    )
+
     CORS_ORIGINS: str = (
         "http://localhost,http://localhost:3000,http://localhost:5173,"
         "https://finance-tracker-ruddy-delta.vercel.app"
