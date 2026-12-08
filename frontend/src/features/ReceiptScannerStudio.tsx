@@ -736,11 +736,6 @@ export function ReceiptScannerStudio({
                             : { duration: 2.0, repeat: Infinity, ease: "easeInOut" }
                         }
                       />
-
-                      <div className="receipt-scan-hud num">
-                        <span>{stage === "revealing" ? "READY" : "SCANNING"}</span>
-                        <span>{formatElapsed(elapsedSec)}</span>
-                      </div>
                     </motion.div>
                   )}
                 </AnimatePresence>

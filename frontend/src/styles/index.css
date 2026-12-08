@@ -3285,24 +3285,6 @@ button {
   border-bottom-right-radius: 6px;
 }
 
-.receipt-scan-hud {
-  position: absolute;
-  bottom: 12px;
-  left: 12px;
-  right: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 12px;
-  border-radius: var(--r-xs);
-  border: 1px solid var(--border-ink);
-  background: var(--black-950);
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-}
-
 .receipt-progress-card {
   margin-top: 12px;
   padding: 12px 14px;
